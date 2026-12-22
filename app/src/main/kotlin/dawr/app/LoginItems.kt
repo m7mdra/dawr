@@ -1,0 +1,64 @@
+package dawr.app
+
+import dawr.core.LoginItem
+import java.nio.file.Path
+import kotlin.io.path.Path
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.exists
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
+
+/** Starts the app without its window. */
+const val BACKGROUND = "--background"
+
+/** Each system starts what a file in a certain folder names. An app that has moved counts as not enabled. */
+class FileLoginItem(private val file: Path, private val text: String) : LoginItem {
+    override fun isEnabled() = file.exists() && file.readText() == text
+
+    override fun setEnabled(enabled: Boolean) {
+        if (enabled) file.createParentDirectories().writeText(text) else file.deleteIfExists()
+    }
+}
+
+/** Null when this process is not an installed [app], because then there is nothing to start. */
+fun loginItem(
+    app: String? = System.getProperty("jpackage.app-path"),
+    system: String = System.getProperty("os.name"),
+    env: Map<String, String> = System.getenv(),
+    userHome: Path = Path(System.getProperty("user.home")),
+): LoginItem? = when {
+    app == null -> null
+    system.startsWith("Mac") -> FileLoginItem(userHome.resolve("Library/LaunchAgents/$APP_ID.plist"), launchAgent(app))
+    system.startsWith("Windows") -> env["APPDATA"]?.let {
+        FileLoginItem(Path(it).resolve("Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd"), "@start \"\" \"${app.replace("%", "%%")}\" $BACKGROUND\r\n")
+    }
+    else -> FileLoginItem((env["XDG_CONFIG_HOME"]?.takeIf(String::isNotBlank)?.let(::Path) ?: userHome.resolve(".config")).resolve("autostart/$APP_ID.desktop"), autostart(app))
+}
+
+private const val APP_ID = "io.github.m7mdra.dawr"
+
+private fun launchAgent(app: String) = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+        <key>Label</key>
+        <string>$APP_ID</string>
+        <key>ProgramArguments</key>
+        <array>
+            <string>${app.replace("&", "&amp;").replace("<", "&lt;")}</string>
+            <string>$BACKGROUND</string>
+        </array>
+        <key>RunAtLoad</key>
+        <true/>
+    </dict>
+    </plist>
+""".trimIndent() + "\n"
+
+private fun autostart(app: String) = """
+    [Desktop Entry]
+    Type=Application
+    Name=Dawr
+    Exec="${app.replace(Regex("""["`$\\]"""), """\\\\$0""").replace("%", "%%")}" $BACKGROUND
+""".trimIndent() + "\n"

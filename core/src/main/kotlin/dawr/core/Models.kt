@@ -1,5 +1,7 @@
 package dawr.core
 
+import kotlinx.serialization.json.Json
+
 enum class DeviceKind(val id: String, val platform: String) {
     ANDROID_EMU("android_emu", "android"),
     ANDROID_REAL("android_real", "android"),
@@ -91,7 +93,9 @@ data class Ticket(
     val want: String,
     val priority: Int,
     val createdAt: Long,
-)
+) {
+    val wants: Want get() = Json.decodeFromString(want)
+}
 
 data class Event(
     val ts: Long,

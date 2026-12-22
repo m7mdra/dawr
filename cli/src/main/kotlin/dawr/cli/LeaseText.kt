@@ -4,6 +4,7 @@ import dawr.core.ClaimResult
 import dawr.core.Device
 import dawr.core.DeviceState
 import dawr.core.Lease
+import dawr.core.duration
 
 /** Only `claim` and `wait` print the secret of a [lease]. */
 internal fun useLine(lease: String, device: Device) =
