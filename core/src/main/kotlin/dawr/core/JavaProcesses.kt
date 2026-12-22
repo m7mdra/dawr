@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Process control without process groups. It knows only the children that are still linked to the command. */
 internal class JavaProcesses : ProcessControl {
     private val started = ConcurrentHashMap<Long, Process>()
+    private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
     override fun start(command: List<String>, env: Map<String, String>): ProcessRef {
         val builder = ProcessBuilder(command).inheritIO()
@@ -17,24 +18,28 @@ internal class JavaProcesses : ProcessControl {
             throw CannotRunException("Cannot run ${command.first()}: ${failure.message}", 127)
         }
         started[process.pid()] = process
-        return refOf(process.pid())
+        return refOf(process.pid()).also { trees[it.pid] = ProcessTree(it) }
     }
 
+    private fun treeOf(process: ProcessRef) = trees[process.pid] ?: ProcessTree(process)
+
     override fun waitFor(process: ProcessRef, limit: Duration): Int? {
+        trees[process.pid]?.alive()
         val child = started.getValue(process.pid)
         return if (child.waitFor(limit)) child.exitValue() else null
     }
 
-    override fun isAlive(process: ProcessRef) = handleOf(process) != null
+    override fun isAlive(process: ProcessRef) = treeOf(process).alive().isNotEmpty()
 
     override fun parentOf(process: ProcessRef): Long? = parentOf(process.pid)
 
-    override fun stop(process: ProcessRef, grace: Duration) {
-        val leader = handleOf(process) ?: return
-        val tree = leader.descendants().toList() + leader
-        tree.forEach { it.destroy() }
-        if (!waitUntil(grace) { tree.none { it.isAlive } }) tree.forEach { it.destroyForcibly() }
-        waitUntil(KILL_WAIT) { tree.none { it.isAlive } }
+    override fun stop(process: ProcessRef, grace: Duration): ProcessRef? {
+        val tree = treeOf(process)
+        tree.alive().mapNotNull(::handleOf).forEach { it.destroy() }
+        if (waitUntil(grace) { tree.alive().isEmpty() }) return null
+        tree.alive().mapNotNull(::handleOf).forEach { it.destroyForcibly() }
+        waitUntil(KILL_WAIT) { tree.alive().isEmpty() }
+        return tree.alive().firstOrNull()
     }
 }
 

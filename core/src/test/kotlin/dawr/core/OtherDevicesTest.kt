@@ -36,6 +36,8 @@ class OtherDevicesTest {
             arrayOf("tool", "android:PHONE0001"),
             arrayOf("xcodebuild", "test", "-destination", "id=${udid.lowercase()}"),
             arrayOf("env", "ANDROID_SERIAL=PHONE0001", "./gradlew", "connectedCheck"),
+            arrayOf("flutter", "test", "-dPHONE0001"),
+            arrayOf("sh", "-c", "scrcpy -sPHONE0001"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
     }
 
@@ -50,6 +52,8 @@ class OtherDevicesTest {
             arrayOf("bash", "-c", "true; 'adb' -d install app.apk"),
             arrayOf("adb", "-s", "UNKNOWN", "shell"),
             arrayOf("adb", "-s0123", "shell"),
+            arrayOf("adb", "--one-device", "UNKNOWN", "start-server"),
+            arrayOf("sh", "-c", "adb \\\n  -d install app.apk"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
     }
 
@@ -69,7 +73,8 @@ class OtherDevicesTest {
             arrayOf("sh", "-c", "adb -s \"\$ANDROID_SERIAL\" shell"),
             arrayOf("./gradlew", "test"),
             arrayOf("flutter", "build", "mac"),
-            arrayOf("tool", "XPHONE0001", "PHONE0001-log.txt"),
+            arrayOf("tool", "XPHONE0001", "PHONE0001-log.txt", "log-dPHONE0001"),
+            arrayOf("find", ".", "-name", "adb", "-type", "f"),
         ).forEach { assertNull(check(*it), it.joinToString(" ")) }
     }
 }

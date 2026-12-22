@@ -3,6 +3,7 @@ package dawr.cli
 import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
+import dawr.core.ProcessControl
 import dawr.core.ProcessRef
 import dawr.core.RunningCommand
 import dawr.core.STOP_GRACE
@@ -11,6 +12,7 @@ import dawr.core.endCommand
 import dawr.core.lossOf
 import dawr.core.processControl
 import dawr.core.startCommand
+import dawr.core.stopCommand
 import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
@@ -18,18 +20,28 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Runs a command and keeps its lease in use. Every [pause] it checks that the lease is still there. */
-internal class CommandWatcher(private val clock: Clock, private val err: (String) -> Unit, private val pause: Duration) {
-    private val processes = processControl()
-
+internal class CommandWatcher(
+    private val clock: Clock,
+    private val err: (String) -> Unit,
+    private val pause: Duration,
+    private val processes: ProcessControl = processControl(),
+) {
     /** Returns the exit code for `dawr exec`. */
     fun run(ledger: Ledger, key: HolderKey, command: List<String>, env: Map<String, String>, max: Duration?): Int =
         StopWithUs().use { guard ->
             val running = ledger.startCommand(key, commandLine(command), now()) { processes.start(command, env).also { guard.process = it } }
             val ledgerErrors = LedgerErrors()
             val end = watch(ledger, running, max, ledgerErrors)
-            if (end !is End.Exited) processes.stop(running.process, STOP_GRACE) else stopLeftovers(running)
-            // If this fails, the next command that opens the ledger does it.
-            ledgerErrors.tolerate { ledger.endCommand(running, end.result, now()) }
+            if (end is End.Exited) waitForLeftovers(running)
+            // If the ledger fails, the next command that opens it does this.
+            ledgerErrors.tolerate {
+                if (ledger.stopCommand(running, processes)) {
+                    ledger.endCommand(running, end.result, now())
+                } else {
+                    err("dawr: a part of the command does not stop. Its device stays held until it does.")
+                }
+                guard.process = null
+            }
             end.message?.let { err("dawr: $it") }
             end.code
         }
@@ -61,12 +73,9 @@ internal class CommandWatcher(private val clock: Clock, private val err: (String
         }
     }
 
-    private fun stopLeftovers(command: RunningCommand) {
+    private fun waitForLeftovers(command: RunningCommand) {
         val deadline = System.nanoTime() + LEFTOVER_GRACE.toNanos()
-        while (processes.isAlive(command.process)) {
-            if (System.nanoTime() > deadline) return processes.stop(command.process, STOP_GRACE)
-            Thread.sleep(20)
-        }
+        while (processes.isAlive(command.process) && System.nanoTime() < deadline) Thread.sleep(20)
     }
 
     /** A ledger that is busy or broken is no reason to stop a test. */

@@ -1,5 +1,6 @@
 package dawr.core.discovery
 
+import dawr.core.Device
 import dawr.core.DeviceKind.IOS_REAL
 import dawr.core.DeviceKind.IOS_SIM
 import dawr.core.DeviceState.OFFLINE
@@ -38,6 +39,17 @@ class AppleProvidersTest {
             ),
             found,
         )
+    }
+
+    @Test
+    fun `tells whether a simulator or an iPhone is online now`() {
+        val simctl = SimctlProvider(xcrun, tools(listSimulators to fixture("simctl.json")))
+        val devicectl = DevicectlProvider(xcrun, tools(listDevices to fixture("devicectl.json")))
+        fun simulator(id: String) = simctl.isAtItsAddress(Device("ios:$id", IOS_SIM, id, "x", null, ONLINE))
+        fun iPhone(id: String) = devicectl.isAtItsAddress(Device("ios:$id", IOS_REAL, id, "x", null, ONLINE))
+
+        assertEquals(listOf(true, false, false, false), listOf("1", "2", "3", "9").map { simulator(simulator + it) })
+        assertEquals(listOf(true, false, false), listOf("1A", "3C", "4D").map { iPhone("00000000-00000000000000$it") })
     }
 
     @Test

@@ -19,17 +19,19 @@ private fun isAddress(device: Device) = when (device.kind) {
     else -> true
 }
 
+/** Also right after a short option, as in `-dSERIAL`. */
 private fun names(argument: String, id: String) =
-    Regex("(?<![A-Za-z0-9._-])${Regex.escape(id)}(?![A-Za-z0-9._-])", RegexOption.IGNORE_CASE).containsMatchIn(argument)
+    Regex("(?<![A-Za-z0-9._-])(?:-[A-Za-z])?${Regex.escape(id)}(?![A-Za-z0-9._-])", RegexOption.IGNORE_CASE).containsMatchIn(argument)
 
 // A part of a command line, also inside a quoted shell string. Separators end a command.
 private val token = Regex("[;&|()<>\n]|[^\\s;&|()<>\"'`]+")
 private val adbName = Regex("(?:.*[/\\\\])?adb(?:\\.exe)?")
-private val withValue = setOf("-H", "-P", "-L", "--one-device")
+private val withValue = setOf("-H", "-P", "-L")
+private val transport = Regex("-t\\d*")
 
 /** adb options before its command choose the device, and they win over ANDROID_SERIAL. */
 private fun adbChoice(command: List<String>, mine: Device): String? {
-    val tokens = command.flatMap { argument -> token.findAll(argument).map { it.value } }
+    val tokens = command.flatMap { argument -> token.findAll(argument.replace("\\\n", " ")).map { it.value } }
     return tokens.indices.filter { adbName.matches(tokens[it]) }
         .firstNotNullOfOrNull { choice(tokens.drop(it + 1), mine) }
 }
@@ -40,10 +42,11 @@ private fun choice(options: List<String>, mine: Device): String? {
         val option = rest.next()
         when {
             !option.startsWith("-") -> return null
-            option == "-d" || option == "-e" || option.startsWith("-t") -> return "adb $option can pick another device. The lease already sets ANDROID_SERIAL."
-            option.startsWith("-s") -> {
-                val serial = option.drop(2).ifEmpty { if (rest.hasNext()) rest.next() else return null }
-                if (serial !in setOf(mine.nativeId, mine.id.removePrefix("android:")) && !serial.startsWith("$")) return "adb -s $serial does not name the device of this lease."
+            option == "-d" || option == "-e" || transport.matches(option) -> return "adb $option can pick another device. The lease already sets ANDROID_SERIAL."
+            option.startsWith("-s") || option == "--one-device" -> {
+                val name = if (option.startsWith("-s")) "-s" else option
+                val serial = option.removePrefix(name).ifEmpty { if (rest.hasNext()) rest.next() else return null }
+                if (serial !in setOf(mine.nativeId, mine.id.removePrefix("android:")) && !serial.startsWith("$")) return "adb $name $serial does not name the device of this lease."
             }
             option in withValue && rest.hasNext() -> rest.next()
         }

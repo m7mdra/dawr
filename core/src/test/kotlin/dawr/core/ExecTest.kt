@@ -98,6 +98,28 @@ class ExecTest {
     }
 
     @Test
+    fun `when something does not stop, the device stays held until that is gone`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key)
+        val left = sleep()
+        val stuck = object : ProcessControl by processes {
+            override fun stop(process: ProcessRef, grace: Duration) = left
+        }
+
+        assertFalse(ledger.stopCommand(command, stuck))
+        processes.stop(command.process, Duration.ofSeconds(2))
+        ledger.release(key, now = 110)
+        ledger.reap(now = 5_000)
+        assertEquals(listOf(true, true), ledger.lease(key.id)?.let { listOf(it.running, it.ending) })
+
+        ledger.abandon(command)
+        ledger.reap(now = 5_001)
+
+        assertFalse(processes.isAlive(left))
+        assertNull(ledger.lease(key.id))
+    }
+
+    @Test
     fun `without the suffix nothing starts`() = withLedger { ledger ->
         val key = ledger.newLease()
         val start = { error("started") }

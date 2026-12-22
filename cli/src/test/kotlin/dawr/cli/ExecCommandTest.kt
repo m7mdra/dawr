@@ -7,7 +7,11 @@ import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import dawr.core.HolderKey
 import dawr.core.Ledger
+import dawr.core.ProcessControl
+import dawr.core.ProcessRef
+import dawr.core.processControl
 import dawr.core.revoke
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.condition.DisabledOnOs
@@ -38,19 +42,31 @@ class ExecCommandTest {
 
     private data class Run(val code: Int, val out: String, val err: String)
 
+    private val udid = "AAAAAAAA-0000-4000-8000-000000000001"
     private val pixel = FoundDevice("android:avd:Pixel_7", DeviceKind.ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 14", 34, DeviceState.ONLINE)
     private val phone = FoundDevice("android:PHONE0001", DeviceKind.ANDROID_REAL, "PHONE0001", "SM-G991B", "Android 14", 34, DeviceState.ONLINE)
+
+    private val iPhone = FoundDevice("ios:$udid", DeviceKind.IOS_SIM, udid, "iPhone 17", "iOS 27", 27, DeviceState.ONLINE)
 
     @Volatile private var found = listOf(pixel, phone)
     @Volatile private var now = 10_000L
     @Volatile private var looks = 0
+    @Volatile private var problems = emptyList<String>()
+    @Volatile private var unanswered = emptySet<String>()
 
     private val adb = object : DeviceProvider {
         override val name = "adb"
         override val kinds = setOf(DeviceKind.ANDROID_EMU, DeviceKind.ANDROID_REAL)
         override fun isAvailable() = true
-        override fun discover() = Discovery(found).also { looks++ }
+        override fun discover() = Discovery(found.filter { it.kind in kinds }, problems, unanswered).also { looks++ }
         override fun isAtItsAddress(device: Device) = found.any { it.id == device.id && it.nativeId == device.nativeId && it.state == DeviceState.ONLINE }
+    }
+
+    private val simctl = object : DeviceProvider {
+        override val name = "simctl"
+        override val kinds = setOf(DeviceKind.IOS_SIM)
+        override fun isAvailable() = true
+        override fun discover() = Discovery(found.filter { it.kind in kinds })
     }
 
     private val clock = object : Clock() {
@@ -65,7 +81,7 @@ class ExecCommandTest {
         val out = StringBuffer()
         val err = StringBuffer()
         val env = System.getenv() + mapOf("DAWR_HOME" to "$home", "DAWR_OWNER" to "tests")
-        val code = Cli(env, clock, { out.append(it + "\n") }, { err.append(it + "\n") }, listOf(adb), Timing(pause = Duration.ofMillis(20))).run(args.toList())
+        val code = Cli(env, clock, { out.append(it + "\n") }, { err.append(it + "\n") }, listOf(adb, simctl), Timing(pause = Duration.ofMillis(20))).run(args.toList())
         return Run(code, out.toString(), err.toString())
     }
 
@@ -112,13 +128,12 @@ class ExecCommandTest {
 
     @Test
     fun `an iOS device is given by its UDID`() {
-        val udid = "AAAAAAAA-0000-4000-8000-000000000001"
-        found = listOf(FoundDevice("ios:$udid", DeviceKind.IOS_SIM, udid, "iPhone 17", "iOS 27", 27, DeviceState.ONLINE))
+        found = listOf(iPhone)
         lease = dawr("claim", "--platform", "ios").out.lines().first().removePrefix("lease: ")
 
         assertEquals(0, exec(*sh("echo \"\$DAWR_UDID\" > out")).code)
 
-        assertEquals(udid, waitForFile("out"))
+        assertEquals(iPhone.nativeId, waitForFile("out"))
     }
 
     @Test
@@ -247,6 +262,48 @@ class ExecCommandTest {
 
         assertEquals(Run(4, "", "android:avd:Pixel_7 is offline, so the command did not run.\n"), exec(*sh("touch ran")))
         assertFalse(temp.resolve("ran").exists())
+    }
+
+    @Test
+    fun `a simulator that was shut down after the claim gets no command`() {
+        found = listOf(iPhone)
+        lease = dawr("claim", "--platform", "ios").out.lines().first().removePrefix("lease: ")
+        found = listOf(iPhone.copy(state = DeviceState.SHUTDOWN))
+
+        assertEquals(Run(4, "", "${iPhone.id} is shutdown, so the command did not run.\n"), exec(*sh("touch ran")))
+        assertFalse(temp.resolve("ran").exists())
+    }
+
+    @Test
+    fun `a device that does not answer gets no command`() {
+        found = emptyList()
+        problems = listOf("cannot read the AVD name of emulator-5554")
+        unanswered = setOf("emulator-5554")
+
+        val message = "dawr: adb: cannot read the AVD name of emulator-5554\nandroid:avd:Pixel_7 does not answer, so the command did not run.\n"
+        assertEquals(Run(4, "", message), exec(*sh("touch ran")))
+        assertFalse(temp.resolve("ran").exists())
+    }
+
+    @Test
+    fun `a command that does not stop keeps its device`() {
+        val processes = processControl()
+        val left = processes.start(listOf("sleep", "50"), System.getenv())
+        val stuck = object : ProcessControl by processes {
+            override fun stop(process: ProcessRef, grace: Duration) = left
+        }
+        val err = StringBuffer()
+        try {
+            val code = Ledger.open(DawrHome.resolve(mapOf("DAWR_HOME" to "$home"))).use {
+                CommandWatcher(clock, { err.append(it) }, Duration.ofMillis(20), stuck).run(it, HolderKey.parse(lease)!!, listOf("sh", "-c", "exit 3"), System.getenv(), null)
+            }
+
+            assertEquals(3 to "dawr: a part of the command does not stop. Its device stays held until it does.", code to err.toString())
+            dawr("release", lease)
+            assertEquals("ending", leaseState())
+        } finally {
+            processes.stop(left, Duration.ofSeconds(2))
+        }
     }
 
     @Test

@@ -9,8 +9,9 @@ interface DeviceProvider {
     fun isAvailable(): Boolean
     fun discover(): Discovery
 
-    /** Asks only this device whether its native id still belongs to it. An id that never moves needs no question. */
-    fun isAtItsAddress(device: Device): Boolean = true
+    /** Asks whether the device is online now, and still has its native id. */
+    fun isAtItsAddress(device: Device): Boolean =
+        discover().devices.any { it.id == device.id && it.nativeId == device.nativeId && it.state == DeviceState.ONLINE }
 }
 
 /** A running command. The start time tells it apart from a later process with the same pid. */
@@ -32,14 +33,17 @@ interface ProcessControl {
      */
     fun waitFor(process: ProcessRef, limit: Duration = Duration.ofDays(365)): Int?
 
-    /** True while the command, or something else in its group, runs. */
+    /** True while the command, or something else that belongs to it, runs. */
     fun isAlive(process: ProcessRef): Boolean
 
     /** The process that watches the command. Null when the command itself has exited. */
     fun parentOf(process: ProcessRef): Long?
 
-    /** Asks the command and what it started to stop, and kills what is left after [grace]. */
-    fun stop(process: ProcessRef, grace: Duration)
+    /**
+     * Asks the command and what it started to stop, and kills what is left after [grace].
+     * Returns null when all of it is gone, or a process that still runs.
+     */
+    fun stop(process: ProcessRef, grace: Duration): ProcessRef?
 }
 
 fun processControl(): ProcessControl = if (System.getProperty("os.name").startsWith("Windows")) JavaProcesses() else PosixProcesses()

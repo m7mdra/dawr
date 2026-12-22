@@ -16,6 +16,7 @@ import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.held
+import dawr.core.discovery.ToolFailedException
 import dawr.core.listDevices
 import dawr.core.otherDeviceIn
 import dawr.core.refreshDevices
@@ -53,16 +54,26 @@ internal class ExecCommand(
         if (code != ExitCode.SUCCESS.code) throw ProgramResult(code)
     }
 
-    /** The port of an emulator can go to another one, so the device has to confirm its address. */
+    /** The port of an emulator can go to another one, and any device can go offline, so it has to confirm both. */
     private fun online(ledger: Ledger, known: Device): Device {
-        if (known.state == DeviceState.ONLINE && providers.filter { known.kind in it.kinds }.all { it.isAtItsAddress(known) }) return known
-        ledger.refreshDevices(providers, clock).warnings.forEach { err("dawr: $it") }
+        if (known.state == DeviceState.ONLINE && providers.filter { known.kind in it.kinds }.all { confirms(it, known) }) return known
+        val look = ledger.refreshDevices(providers, clock)
+        look.warnings.forEach { err("dawr: $it") }
         val device = ledger.held(key, now()).device
-        if (device.state != DeviceState.ONLINE) {
-            throw CliktError("${device.id} is ${device.state.id}, so the command did not run.", statusCode = ExitCode.NO_MATCH.code)
+        val problem = when {
+            device.state != DeviceState.ONLINE -> "is ${device.state.id}"
+            device.id !in look.answered -> "does not answer"
+            else -> return device
         }
-        return device
+        throw CliktError("${device.id} $problem, so the command did not run.", statusCode = ExitCode.NO_MATCH.code)
     }
+
+    private fun confirms(provider: DeviceProvider, device: Device) =
+        try {
+            provider.isAtItsAddress(device)
+        } catch (_: ToolFailedException) {
+            false
+        }
 
     private fun variables(device: Device): Map<String, String> {
         val address = when (device.kind.platform) {

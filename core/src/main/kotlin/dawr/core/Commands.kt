@@ -51,6 +51,16 @@ fun Ledger.lossOf(command: RunningCommand): String? = read { db ->
     }.single()
 }
 
+/**
+ * Stops the command and what it started. False when something still runs: the ledger then follows that process, so the
+ * device stays held until it is gone.
+ */
+fun Ledger.stopCommand(command: RunningCommand, control: ProcessControl = processes): Boolean {
+    val left = control.stop(command.process, STOP_GRACE) ?: return true
+    write { it.execute("UPDATE execs SET child_pid = ?, child_start = ? WHERE id = ?", left.pid, left.startedAt, command.id) }
+    return false
+}
+
 /** [result] says how the command ended. The idle time of the lease starts now. */
 fun Ledger.endCommand(command: RunningCommand, result: String, now: Long) = write { db ->
     if (markEnded(db, command, result, now)) {
@@ -88,11 +98,8 @@ private fun isWatched(command: RunningCommand, exec: Long): Boolean =
             .map { it.toEpochMilli() <= command.process.startedAt }.orElse(false)
 
 /** Stops the command. Returns what to log about it, or null when something of it still runs. */
-internal fun stopAbandoned(command: RunningCommand): String? {
-    if (!processes.isAlive(command.process)) return "its `dawr exec` died"
-    processes.stop(command.process, STOP_GRACE)
-    return "stopped, because its `dawr exec` died".takeUnless { processes.isAlive(command.process) }
-}
+internal fun Ledger.stopAbandoned(command: RunningCommand): String? =
+    if (!processes.isAlive(command.process)) "its `dawr exec` died" else "stopped, because its `dawr exec` died".takeIf { stopCommand(command) }
 
 /** False when it was marked before. */
 internal fun markEnded(db: Connection, command: RunningCommand, result: String, now: Long): Boolean {

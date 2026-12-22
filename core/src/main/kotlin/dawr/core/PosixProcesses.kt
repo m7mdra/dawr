@@ -22,10 +22,16 @@ import kotlin.concurrent.thread
  */
 internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerminal(0) }) : ProcessControl {
     private val exitCodes = ConcurrentHashMap<Long, CompletableFuture<Int>>()
+    private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
     override fun start(command: List<String>, env: Map<String, String>): ProcessRef {
-        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownGroup = group())
-        if (error == 0) return refOf(pid.toLong()).also(::collectExitCode)
+        val ownGroup = group()
+        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownGroup)
+        if (error == 0) {
+            val process = refOf(pid.toLong())
+            if (!ownGroup) trees[process.pid] = treeOf(process)
+            return process.also(::collectExitCode)
+        }
         val reason = if (error == Posix.ENOENT) "there is no such command" else Posix.message(error)
         throw CannotRunException("Cannot run ${command.first()}: $reason.", if (error == Posix.ENOENT) 127 else 126)
     }
@@ -40,31 +46,35 @@ internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerm
         }
     }
 
-    override fun waitFor(process: ProcessRef, limit: Duration): Int? =
-        try {
+    /** A service that detached itself has its own session, and does not belong to the command any more. */
+    private fun treeOf(process: ProcessRef) = trees[process.pid] ?: Posix.session(process.pid).let { ours -> ProcessTree(process) { Posix.session(it) == ours } }
+
+    override fun waitFor(process: ProcessRef, limit: Duration): Int? {
+        trees[process.pid]?.alive()
+        return try {
             exitCodes.getValue(process.pid).get(limit.toMillis(), TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
             null
         }
+    }
 
-    override fun isAlive(process: ProcessRef) = groupIsAlive(process) || handleOf(process) != null
+    override fun isAlive(process: ProcessRef) = groupIsAlive(process) || treeOf(process).alive().isNotEmpty()
 
     override fun parentOf(process: ProcessRef): Long? = parentOf(process.pid)
 
-    override fun stop(process: ProcessRef, grace: Duration) {
-        if (!isAlive(process)) return
-        val send: (Int) -> Unit
-        if (groupIsAlive(process)) {
-            send = { signal -> Posix.kill(-process.pid.toInt(), signal) }
-        } else {
-            val tree = ProcessHandle.of(process.pid).map { it.descendants().toList() + it }.orElse(emptyList()).map { refOf(it.pid()) }
-            send = { signal -> tree.filter { handleOf(it) != null }.forEach { Posix.kill(it.pid.toInt(), signal) } }
-        }
+    override fun stop(process: ProcessRef, grace: Duration): ProcessRef? {
+        val tree = treeOf(process)
+        val byGroup = groupIsAlive(process)
+        fun left() = if (byGroup) process.takeIf { groupIsAlive(it) } else tree.alive().firstOrNull()
+        fun send(signal: Int) = if (byGroup) Posix.kill(-process.pid.toInt(), signal) else tree.alive().forEach { Posix.kill(it.pid.toInt(), signal) }
+        if (left() == null) return null
         send(SIGTERM)
         // A stopped process gets the request only when it goes on.
         send(Posix.SIGCONT)
-        if (!waitUntil(grace) { !isAlive(process) }) send(SIGKILL)
-        waitUntil(KILL_WAIT) { !isAlive(process) }
+        if (waitUntil(grace) { left() == null }) return null
+        send(SIGKILL)
+        waitUntil(KILL_WAIT) { left() == null }
+        return left()
     }
 
     /** A pid is not used again while a group has it, so only a leader can show that the group is another one. */
@@ -109,6 +119,7 @@ private object Posix {
     private val waitpid by lazy { findWithErrno("waitpid", JAVA_INT, ADDRESS, JAVA_INT) }
     private val kill by lazy { findWithErrno("kill", JAVA_INT, JAVA_INT) }
     private val isatty by lazy { find("isatty", JAVA_INT) }
+    private val getsid by lazy { find("getsid", JAVA_INT) }
 
     /** Returns the pid and an error number, which is 0 when the command runs. */
     fun spawn(command: List<String>, env: List<String>, ownGroup: Boolean): Pair<Int, Int> = Arena.ofConfined().use { arena ->
@@ -150,6 +161,9 @@ private object Posix {
         val state = arena.allocate(errno)
         if (kill.invokeWithArguments(state, pid, signal) as Int == 0) 0 else state.get(JAVA_INT, 0)
     }
+
+    /** The id of the session that a process is in, or -1 when it has gone. */
+    fun session(pid: Long) = getsid.invokeWithArguments(pid.toInt()) as Int
 
     fun isTerminal(file: Int) = isatty.invokeWithArguments(file) as Int == 1
 
