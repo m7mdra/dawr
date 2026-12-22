@@ -113,6 +113,28 @@ class RefreshTest {
     }
 
     @Test
+    fun `a caller learns that it looks itself, but not when it takes the result of another`() {
+        val own = AtomicInteger()
+        val inLook = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        fun look(answer: () -> Discovery) =
+            Ledger.open(home).use { it.refreshDevices(listOf(adb(answer = answer)), Clock.systemUTC()) { own.incrementAndGet() } }
+
+        Executors.newFixedThreadPool(3).use { pool ->
+            val first = pool.submit(Callable { look { inLook.countDown(); goOn.await(5, TimeUnit.SECONDS); Discovery(listOf(phone)) } })
+            inLook.await(5, TimeUnit.SECONDS)
+            assertEquals(1, own.get())
+            val others = List(2) { pool.submit(Callable { look { Discovery(listOf(phone)) } }) }
+            Thread.sleep(300)
+            assertEquals(1, own.get())
+            goOn.countDown()
+            (others + first).forEach { it.get() }
+        }
+
+        assertEquals(2, own.get())
+    }
+
+    @Test
     fun `a look without a tool that this command has is not shared`() {
         val looks = AtomicInteger()
         fun looksAfter(missing: String, available: Boolean): Int {

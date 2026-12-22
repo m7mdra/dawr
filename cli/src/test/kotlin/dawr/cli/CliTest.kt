@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -724,7 +725,7 @@ class CliTest {
     }
 
     @Test
-    fun `a slow look does not hold up the timeout, and is no problem to report`() {
+    fun `a look of another process does not hold up the timeout, and is no problem to report`() {
         found = { Discovery(listOf(pixel)) }
         claimed()
         val ticket = queued()
@@ -742,8 +743,44 @@ class CliTest {
         assertTrue(took < Duration.ofSeconds(3), "$took")
         goOn.countDown()
         list.soon()
-        found = { gate().await(); error("never") }
-        assertEquals(behindAnotherLook, dawr("wait", "--ticket", ticket, "--timeout", "1s"))
+    }
+
+    @Test
+    fun `timed waits get a free device even when each look takes longer than the timeout`() {
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        dawr("release", holder)
+        val inLook = gate()
+        val goOn = gate()
+        found = { inLook.countDown(); goOn.await(); Discovery(listOf(pixel)) }
+        val (waiting) = together({ dawr("wait", "--ticket", ticket, "--timeout", "1s") })
+        inLook.await()
+
+        Thread.sleep(1_500)
+        assertFalse(waiting.isDone)
+        goOn.countDown()
+
+        assertEquals(0, waiting.soon().code)
+    }
+
+    @Test
+    fun `a timed wait finishes the look that it runs, and starts no other one`() {
+        found = { Discovery(listOf(pixel)) }
+        claimed()
+        val ticket = queued()
+        val looks = AtomicInteger()
+        val goOn = gate()
+        found = { looks.incrementAndGet(); goOn.await(); Discovery(listOf(pixel)) }
+        onlyLooks(first = Duration.ofMillis(1))
+        val (waiting) = together({ dawr("wait", "--ticket", ticket, "--timeout", "1s") })
+
+        Thread.sleep(1_500)
+        assertFalse(waiting.isDone)
+        goOn.countDown()
+
+        assertEquals(Run(5, "", "wait timed out: ticket 1 is at position 1. Run the same command within 2m to keep the place.\n"), waiting.soon())
+        assertEquals(1, looks.get())
     }
 
     @Test

@@ -28,15 +28,21 @@ class LookBlockedException(patience: Duration) :
 /**
  * Looks for devices and stores what the sources say. One look runs at a time on this machine, so an older answer
  * never replaces a newer one. A caller that waited takes the last result if that look started after it asked.
- * The caller waits for other looks no longer than [patience].
+ * The caller waits for other looks no longer than [patience]. [onLook] runs when the caller has to look itself.
  */
-fun Ledger.refreshDevices(providers: List<DeviceProvider>, clock: Clock, patience: Duration = Duration.ofSeconds(60)): Refresh {
+fun Ledger.refreshDevices(
+    providers: List<DeviceProvider>,
+    clock: Clock,
+    patience: Duration = Duration.ofSeconds(60),
+    onLook: () -> Unit = {},
+): Refresh {
     val asked = clock.instant()
     return RefreshLock.hold(home, patience) { file ->
         val last = read(file)
         if (last != null && last.startedAt > asked && last.startedAt <= clock.instant() && last.hadEverySource(providers)) {
             last
         } else {
+            onLook()
             val startedAt = clock.instant()
             look(providers, startedAt).also { write(file, it) }
         }

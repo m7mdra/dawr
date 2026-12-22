@@ -26,7 +26,7 @@ internal class Waiter(
     private val err: (String) -> Unit,
     private val timing: Timing,
 ) {
-    /** Returns [Turn.Waiting] only when the [timeout] has passed. */
+    /** Returns [Turn.Waiting] only when the [timeout] has passed. It finishes a look that it runs, even if that takes longer. */
     fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null): Turn = Looks().use { wait(ledger, ticket, timeout, it) }
 
     private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, looks: Looks): Turn {
@@ -39,12 +39,13 @@ internal class Waiter(
                 is Turn.Waiting -> turn
             }
             val left = timeout?.minusNanos(System.nanoTime() - start) ?: timing.pause
-            if (!left.isPositive) return ledger.stopWaiting(ticket, now())
+            val timeIsUp = !left.isPositive
+            if (timeIsUp && !looks.looking) return ledger.stopWaiting(ticket, now())
             // When a lease ends, a device may be free.
             if (leases == null || leases.any { it !in turn.leases }) looks.wanted = true
             leases = turn.leases
             looks.startIfDue(if (turn.first) timing.firstLooksEvery else timing.othersLookEvery)
-            looks.await(minOf(left, timing.pause))
+            looks.await(if (timeIsUp) timing.pause else minOf(left, timing.pause))
         }
     }
 
@@ -54,11 +55,19 @@ internal class Waiter(
         private val reported = mutableSetOf<String>()
         private var running: Future<List<String>>? = null
         private var endedAt = System.nanoTime()
+        @Volatile private var hasTurn = false
         var wanted = false
+
+        /**
+         * True while this process asks the devices, and not when it waits for another one that does. Such a look must end:
+         * if every short wait stopped its own, a free device would go to nobody.
+         */
+        val looking get() = running != null && hasTurn
 
         fun startIfDue(every: Duration) {
             if (running != null || !wanted && System.nanoTime() - endedAt < every.toNanos()) return
             wanted = false
+            hasTurn = false
             running = thread.submit(Callable(::look))
         }
 
@@ -80,7 +89,7 @@ internal class Waiter(
         /** A connection cannot be shared between threads, so each look has its own. */
         private fun look(): List<String> = openLedger().use { ledger ->
             try {
-                val refresh = ledger.refreshDevices(providers, clock, timing.lookPatience)
+                val refresh = ledger.refreshDevices(providers, clock, timing.lookPatience) { hasTurn = true }
                 ledger.grantQueue(refresh.answered, now())
                 refresh.warnings
             } catch (blocked: LookBlockedException) {
