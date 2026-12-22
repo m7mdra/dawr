@@ -6,7 +6,6 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
-import java.util.concurrent.CompletableFuture
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -117,14 +116,11 @@ class ProcessControlTest {
     @Test
     fun `a command stays alive at the moment when its first process exits`() = repeat(20) {
         val process = sh("sleep 0.4 & exit")
-        val looks = List(8) {
-            CompletableFuture.supplyAsync {
-                val end = System.nanoTime() + 200_000_000
-                generateSequence { processes.isAlive(process) }.takeWhile { System.nanoTime() < end }.all { it }
-            }
-        }
+        val end = System.nanoTime() + 200_000_000
 
-        assertTrue(looks.all { it.get() })
+        val looks = List(8) { it }.mapAtOnce { generateSequence { processes.isAlive(process) }.takeWhile { System.nanoTime() < end }.all { it } }
+
+        assertFalse(false in looks)
     }
 
     /** As `timeout` does. It ignores the request to stop. */
