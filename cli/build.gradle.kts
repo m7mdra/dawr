@@ -26,6 +26,20 @@ application {
     )
 }
 
+// JAVA_HOME often names the older JDK of an Android project, so the installed launcher first tries the JDK of this build.
+// The archives of distZip and distTar keep the plain launcher, because that JDK is only on this machine.
+tasks.installDist {
+    val java = javaToolchains.launcherFor(java.toolchain).map { it.executablePath.asFile.path }
+    inputs.property("java", java)
+    doLast {
+        val launcher = destinationDir.resolve("bin/dawr")
+        val choice = "if [ -n \"\$JAVA_HOME\" ] ; then"
+        val script = launcher.readText()
+        check(choice in script) { "The start script of Gradle has changed." }
+        launcher.writeText(script.replaceFirst(choice, "if [ -x '${java.get()}' ] ; then\n    JAVACMD='${java.get()}'\nel$choice"))
+    }
+}
+
 // The acceptance test runs the installed launcher, not the classes.
 tasks.test {
     val install = tasks.installDist

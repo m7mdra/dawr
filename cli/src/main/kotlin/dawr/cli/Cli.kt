@@ -37,6 +37,8 @@ class Cli(
             RenewCommand(::openLedger, clock, out),
             ReleaseCommand(::openLedger, clock, out),
             AddCommand(::openLedger, clock, out),
+            GuardCommand(err),
+            HookConfigCommand(out),
         )
         return try {
             root.parse(args)
