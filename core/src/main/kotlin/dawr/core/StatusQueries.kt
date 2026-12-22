@@ -27,7 +27,7 @@ internal fun devices(db: Connection) =
     }
 
 internal fun activeLeases(db: Connection) =
-    db.query("SELECT * FROM leases WHERE ended_at IS NULL ORDER BY id") {
+    db.query("SELECT *, EXISTS (SELECT 1 FROM execs WHERE lease_id = leases.id AND ended_at IS NULL) AS running FROM leases WHERE ended_at IS NULL ORDER BY id") {
         Lease(
             id = it.getLong("id"),
             deviceId = it.getString("device_id"),
@@ -39,6 +39,7 @@ internal fun activeLeases(db: Connection) =
             idleSecs = it.longOrNull("idle_secs"),
             ending = it.longOrNull("ending_at") != null,
             confirmed = it.longOrNull("confirmed_at") != null,
+            running = it.getBoolean("running"),
         )
     }
 

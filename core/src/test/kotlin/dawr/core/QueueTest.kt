@@ -133,7 +133,7 @@ class QueueTest {
         val lease = ledger.collect(ticket, now = 300)
 
         assertEquals("android:one" to 60L, lease.device.id to lease.idleSecs)
-        assertEquals(listOf(Lease(2, "android:one", "a", "agent", "login", grantedAt = 200, lastActivity = 300, idleSecs = 60, ending = false, confirmed = true)), ledger.status().leases)
+        assertEquals(listOf(Lease(2, "android:one", "a", "agent", "login", grantedAt = 200, lastActivity = 300, idleSecs = 60, ending = false, confirmed = true, running = false)), ledger.status().leases)
         assertEquals(listOf("granted", "queued", "released", "granted", "collected"), ledger.eventTypes())
         assertEquals(listOf(1L, 1L), ledger.status().events.filter { it.leaseId == 2L }.map { it.ticketId })
         assertEquals(lease.key.id, ledger.renew(lease.key, now = 310).id)

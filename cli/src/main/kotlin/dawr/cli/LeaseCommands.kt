@@ -30,11 +30,13 @@ internal fun <T> asHolder(block: () -> T): T =
         throw CliktError(unknown.message, statusCode = ExitCode.UNKNOWN_LEASE.code)
     }
 
+internal fun CliktCommand.leaseArgument() = argument("LEASE", help = "Lease id with its suffix, as `dawr claim` printed it")
+    .convert { HolderKey.parse(it) ?: fail("a lease id looks like 7-k3f9x2mq") }
+
 /** A command that only the holder of a lease may run. */
 internal abstract class LeaseCommand(name: String, private val openLedger: () -> Ledger, private val clock: Clock, private val out: (String) -> Unit) :
     CliktCommand(name) {
-    private val key by argument("LEASE", help = "Lease id with its suffix, as `dawr claim` printed it")
-        .convert { HolderKey.parse(it) ?: fail("a lease id looks like 7-k3f9x2mq") }
+    private val key by leaseArgument()
     private val json by option("--json", help = "Print JSON").flag()
 
     protected abstract fun change(ledger: Ledger, key: HolderKey, now: Long): Lease
@@ -55,8 +57,8 @@ internal class RenewCommand(openLedger: () -> Ledger, clock: Clock, out: (String
 }
 
 internal class ReleaseCommand(openLedger: () -> Ledger, clock: Clock, out: (String) -> Unit) : LeaseCommand("release", openLedger, clock, out) {
-    override fun help(context: Context) = "Ends a lease and frees its device."
+    override fun help(context: Context) = "Ends a lease and frees its device. A running command may finish first."
     override fun change(ledger: Ledger, key: HolderKey, now: Long) = ledger.release(key, now)
-    override fun text(lease: Lease) = "Released lease ${lease.id}. ${lease.deviceId} is free."
+    override fun text(lease: Lease) = "Released lease ${lease.id}. ${lease.deviceId} is free" + if (lease.ending) " when the running command has finished." else "."
     override fun json(lease: Lease) = lease.toReleasedJson()
 }

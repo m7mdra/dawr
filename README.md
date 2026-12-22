@@ -2,7 +2,7 @@
 
 Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger.
 
-Agents can claim a device, wait for one in a queue, keep it and give it back. Running commands on the device does not work yet, and the desktop app only shows where the ledger is.
+Agents can claim a device, wait for one in a queue, run commands on it and give it back. The desktop app only shows where the ledger is.
 
 ## Build and test
 
@@ -31,26 +31,58 @@ cli/build/install/dawr/bin/dawr status --json
 | `dawr claim` | Takes a free device and prints its lease |
 | `dawr wait --ticket TICKET` | Waits until a queue ticket has a device, then prints the lease |
 | `dawr cancel TICKET` | Leaves the queue |
+| `dawr exec LEASE -- COMMAND` | Runs a command on the leased device |
 | `dawr renew LEASE` | Resets the idle timer |
 | `dawr release LEASE` | Ends the lease and frees the device |
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
 
-Each one takes `--json`.
+Each one except `exec` takes `--json`.
 
 ## Leases
 
 ```sh
 dawr claim --platform android --purpose "login tests"
+dawr exec 7-k3f9x2mq -- ./gradlew connectedDebugAndroidTest
 dawr release 7-k3f9x2mq
 ```
 
-The part after the dash is a secret that only `claim` or `wait` prints, once. `renew` and `release` exit 8 without it, and the ledger keeps only its hash. An agent that loses it has to wait until the lease expires.
+The part after the dash is a secret that only `claim` or `wait` prints, once. `exec`, `renew` and `release` exit 8 without it, and the ledger keeps only its hash. An agent that loses it has to wait until the lease expires.
 
-A lease ends after 30 minutes without activity. Change that with `--idle 2h`, or with `DAWR_IDLE_SECS` for every claim.
+A lease ends after 30 minutes without activity. Change that with `--idle 2h`, or with `DAWR_IDLE_SECS` for every claim. While a command runs under `dawr exec`, its lease never ends as idle, however long the command takes. The idle time starts when the command has finished. Dawr does not see a command that runs without `exec`.
 
-Only `claim`, `wait` and `renew` count as activity so far. Dawr does not see a test that runs on the device, so claim with an `--idle` that is longer than the test, or run `dawr renew` during it.
+When a lease is released while a command runs, the command may finish. The device goes to the next agent after that.
 
 `--platform`, `--kind`, `--device` and `--min-os` choose the device. `claim` exits 3 when every match is held, and 4 when there is no match that can be used. It takes only a device that answered just now.
+
+## Running commands
+
+`dawr exec` passes input, output and errors through and exits with the code of the command. `{device}` in an argument becomes the adb serial or the UDID:
+
+```sh
+dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d {device}
+```
+
+| Variable | Value |
+| --- | --- |
+| `ANDROID_SERIAL` | The adb serial of an Android device |
+| `DAWR_UDID` | The UDID of an iOS device |
+| `DAWR_DEVICE` | The id that `dawr list` shows |
+| `DAWR_LEASE` | The number of the lease, without the secret |
+
+`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It reads only the command line, so it does not see what a script does. The command line also goes into the event log, so keep passwords out of it.
+
+| Exit code | Meaning |
+| --- | --- |
+| 4 | The device is not online, or does not answer |
+| 6 | The lease was lost, and the command was stopped |
+| 9 | The command ran longer than `--max` and was stopped. The lease stays |
+| 126, 127 | The command cannot run, or there is no such command |
+
+Dawr stops a command together with everything it started: it asks first and kills after 5 seconds. Services that detach themselves, such as the adb server and the Gradle daemon, keep running. Processes that a finished command left behind get 2 seconds. If something does not stop, the device stays held until it does.
+
+With a terminal as input, a command shares the session of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
+
+When `dawr exec` itself is killed, the next `dawr` command stops what it left running.
 
 ## Queue
 

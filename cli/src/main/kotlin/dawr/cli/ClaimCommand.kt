@@ -98,6 +98,8 @@ internal class ClaimCommand(
     private fun heldBy(held: ListedDevice): String {
         val lease = checkNotNull(held.lease)
         if (!lease.confirmed) return "granted to ${lease.owner} ${duration(now() - lease.grantedAt)} ago, not collected yet"
+        if (lease.ending) return "ending, and free when the running command of ${lease.owner} has finished"
+        if (lease.running) return "held by ${lease.owner} for ${duration(now() - lease.grantedAt)}, running a command"
         val expiry = lease.idleSecs?.let { ", idle expiry in ${duration(lease.lastActivity + it - now())}" }.orEmpty()
         return "held by ${lease.owner} for ${duration(now() - lease.grantedAt)}$expiry"
     }

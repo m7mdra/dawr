@@ -8,17 +8,45 @@ interface DeviceProvider {
     val kinds: Set<DeviceKind>
     fun isAvailable(): Boolean
     fun discover(): Discovery
+
+    /** Asks whether the device is online now, and still has its native id. */
+    fun isAtItsAddress(device: Device): Boolean =
+        discover().devices.any { it.id == device.id && it.nativeId == device.nativeId && it.state == DeviceState.ONLINE }
 }
 
 /** A running command. The start time tells it apart from a later process with the same pid. */
 data class ProcessRef(val pid: Long, val startedAt: Long)
 
+/** [exitCode] is the one that a shell gives: 127 when there is no such command, 126 when it cannot run. */
+class CannotRunException(message: String, val exitCode: Int) : Exception(message)
+
 interface ProcessControl {
+    /**
+     * Starts a command with the input, output and errors of this process. Where there are sessions it gets
+     * its own, so [stop] reaches everything it starts.
+     */
+    fun start(command: List<String>, env: Map<String, String>): ProcessRef
+
+    /**
+     * The exit code of a command that this object started, or null when it still runs after [limit].
+     * A command that a signal ended gives 128 plus the signal.
+     */
+    fun waitFor(process: ProcessRef, limit: Duration = Duration.ofDays(365)): Int?
+
+    /** True while the command, or something else that belongs to it, runs. */
     fun isAlive(process: ProcessRef): Boolean
 
-    /** Asks the command and its children to stop, and kills what is left after [grace]. */
-    fun stopTree(process: ProcessRef, grace: Duration)
+    /** The process that watches the command. Null when the command itself has exited. */
+    fun parentOf(process: ProcessRef): Long?
+
+    /**
+     * Asks the command and what it started to stop, and kills what is left after [grace].
+     * Returns null when all of it is gone, or a process that still runs.
+     */
+    fun stop(process: ProcessRef, grace: Duration): ProcessRef?
 }
+
+fun processControl(): ProcessControl = if (System.getProperty("os.name").startsWith("Windows")) JavaProcesses() else PosixProcesses()
 
 interface LoginItem {
     fun isEnabled(): Boolean

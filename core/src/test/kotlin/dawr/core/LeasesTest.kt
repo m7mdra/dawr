@@ -52,7 +52,7 @@ class LeasesTest {
         assertEquals("android:avd:Pixel_7", granted.device.id)
         assertEquals(60, granted.idleSecs)
         assertTrue(Regex("1-[a-z0-9]{8}").matches(granted.key.toString()), "${granted.key}")
-        assertEquals(listOf(Lease(1, "android:avd:Pixel_7", "login-tests", "agent", "login", 200, 200, 60, ending = false, confirmed = true)), ledger.status().leases)
+        assertEquals(listOf(Lease(1, "android:avd:Pixel_7", "login-tests", "agent", "login", 200, 200, 60, ending = false, confirmed = true, running = false)), ledger.status().leases)
         assertEquals(listOf(Event(200, "granted", "android:avd:Pixel_7", 1, null, "login-tests", "login")), ledger.status().events)
         assertEquals(listOf(200L), ledger.read { db -> db.query("SELECT confirmed_at FROM leases") { it.getLong(1) } })
     }
