@@ -46,17 +46,21 @@ internal class JavaProcesses : ProcessControl {
 internal val KILL_WAIT: Duration = Duration.ofSeconds(2)
 
 internal fun refOf(pid: Long) =
-    ProcessRef(pid, ProcessHandle.of(pid).flatMap { it.info().startInstant() }.map { it.toEpochMilli() }.orElseGet(System::currentTimeMillis))
+    ProcessRef(pid, startOf(pid) ?: System.currentTimeMillis())
+
+/** Null when there is no such process. */
+internal fun startOf(pid: Long): Long? = ProcessHandle.of(pid).flatMap { it.info().startInstant() }.map { it.toEpochMilli() }.orElse(null)
 
 internal fun parentOf(pid: Long): Long? = ProcessHandle.of(pid).flatMap { it.parent() }.map { it.pid() }.orElse(null)
 
 /** Null when the process has gone, also when another one has its pid now. */
 internal fun handleOf(process: ProcessRef): ProcessHandle? =
-    ProcessHandle.of(process.pid).filter { it.isAlive && startedAt(it, process.startedAt) }.orElse(null)
+    ProcessHandle.of(process.pid)
+        .filter { handle -> handle.isAlive && handle.info().startInstant().map { isStartOf(process, it.toEpochMilli()) }.orElse(true) }
+        .orElse(null)
 
-/** Linux derives the start time from the clock, so two processes can read slightly different ones. */
-private fun startedAt(handle: ProcessHandle, millis: Long) =
-    handle.info().startInstant().map { Math.abs(it.toEpochMilli() - millis) < 2_000 }.orElse(true)
+/** Linux derives the start time from the clock, so two reads can differ slightly. */
+internal fun isStartOf(process: ProcessRef, millis: Long) = Math.abs(millis - process.startedAt) < 2_000
 
 /** False when [condition] does not come true in time. */
 internal fun waitUntil(limit: Duration, condition: () -> Boolean): Boolean {
