@@ -74,8 +74,9 @@ fun addCommand(runtime: File, java: File, script: File, jars: Set<File>, home: F
         setExecutable(true, false)
     }
     command("dawr", text)
-    // Java accepts the cache only with the options that made it.
-    val training = command("training", text.replace("-XX:AOTCache=", "-XX:AOTCacheOutput="))
+    // Java accepts the cache only with the options that made it. With linked classes it would not start on a damaged one.
+    val training = command("training", text.replace("\"-XX:AOTCache=", "-XX:-AOTClassLinking \"-XX:AOTCacheOutput="))
+    home.resolve("ledger").deleteRecursively()
     val process = ProcessBuilder(training.path, "status", "--json").redirectErrorStream(true)
         .apply { environment()["DAWR_HOME"] = home.resolve("ledger").path }.start()
     val output = process.inputStream.bufferedReader().readText()

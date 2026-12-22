@@ -29,10 +29,10 @@ class BundledCliTest {
 
     private val runtime = Path(System.getProperty("dawr.runtime"))
 
-    private fun run(command: Path, vararg args: String, input: String = "", env: Map<String, String> = emptyMap()): Triple<Int, String, String> {
+    private fun run(command: Path, vararg args: String, input: String = "", env: Map<String, String> = emptyMap(), folder: Path = temp): Triple<Int, String, String> {
         val files = listOf("in", "out", "err").map(temp::resolve)
         files[0].writeBytes(input.toByteArray())
-        val builder = ProcessBuilder(listOf("$command") + args)
+        val builder = ProcessBuilder(listOf("$command") + args).directory(folder.toFile())
             .redirectInput(files[0].toFile()).redirectOutput(files[1].toFile()).redirectError(files[2].toFile())
         // Nothing on this machine helps the command: no Java, no tools and no variables.
         builder.environment().apply {
@@ -40,7 +40,9 @@ class BundledCliTest {
             putAll(mapOf("DAWR_HOME" to "${temp.resolve("home")}", "JAVA_HOME" to "/broken", "PATH" to "") + env)
         }
         val process = builder.start()
-        assertTrue(process.waitFor(30, TimeUnit.SECONDS), "no end")
+        val ended = process.waitFor(30, TimeUnit.SECONDS)
+        if (!ended) process.destroyForcibly()
+        assertTrue(ended, "no end")
         return Triple(process.exitValue(), files[1].readText(), files[2].readText())
     }
 
@@ -61,13 +63,29 @@ class BundledCliTest {
     }
 
     @Test
+    fun `the command works when it is called by a relative path`() {
+        val sh = Path("/bin/sh")
+        temp.resolve("dawr").createSymbolicLinkPointingTo(temp.toRealPath().relativize(runtime.resolve("cli/bin/dawr").toRealPath()))
+
+        assertEquals(Triple(0, empty, ""), run(sh, "dawr", "status", "--json"))
+        // With this variable, `cd` looks for a relative folder somewhere else.
+        assertEquals(Triple(0, empty, ""), run(sh, "cli/bin/dawr", "status", "--json", env = mapOf("CDPATH" to "$temp"), folder = runtime))
+    }
+
+    @Test
     fun `a cache that does not fit is never mentioned`() {
         val copy = temp.resolve("copy")
         runtime.toFile().copyRecursively(copy.toFile())
         listOf("bin/java", "cli/bin/dawr", "lib/jspawnhelper").map(copy::resolve).filter { it.exists() }.forEach { it.toFile().setExecutable(true) }
         val cache = copy.resolve("cli/lib/dawr.aot")
+        val good = cache.readBytes()
 
-        cache.writeBytes(cache.readBytes().copyOf(100_000))
+        for (percent in listOf(0, 20, 40, 60, 80, 97)) {
+            val start = good.size / 100 * percent
+            cache.writeBytes(good.copyOf().also { it.fill(0x55, start, start + 4_096) })
+            assertEquals(Triple(0, empty, ""), run(copy.resolve("cli/bin/dawr"), "status", "--json"), "damaged at $start")
+        }
+        cache.writeBytes(good.copyOf(100_000))
         assertEquals(Triple(0, empty, ""), run(copy.resolve("cli/bin/dawr"), "status", "--json"))
         cache.deleteExisting()
         assertEquals(Triple(0, empty, ""), run(copy.resolve("cli/bin/dawr"), "status", "--json"))
