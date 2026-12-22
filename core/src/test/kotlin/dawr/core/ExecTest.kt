@@ -208,7 +208,7 @@ class ExecTest {
         ledger.revoke(key.id, null, now = 110)
 
         assertNull(ledger.lease(key.id))
-        assertFailsWith<UnknownLeaseException> { ledger.revoke(key.id, null, now = 111) }
+        assertFailsWith<ActionRefusedException> { ledger.revoke(key.id, null, now = 111) }
         assertEquals(listOf("granted", "revoked"), ledger.events())
     }
 

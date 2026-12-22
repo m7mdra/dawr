@@ -65,7 +65,7 @@ internal class Matches(db: Connection, want: Want, answered: Set<String>) {
     val free = devices.filter { it.id !in leases && usable(it, answered) }.minByOrNull { it.state != DeviceState.ONLINE }
 }
 
-private fun usable(device: Device, answered: Set<String>) = when (device.state) {
+internal fun usable(device: Device, answered: Set<String>) = when (device.state) {
     DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || device.id in answered
     else -> false
 }
@@ -86,6 +86,8 @@ private fun fitting(candidates: List<Candidate>, want: Want): List<Candidate> {
             (want.minOs == null || it.osNum != null && it.osNum >= want.minOs)
     }
     val text = want.device ?: return fitting
+    // Two names can differ only in case.
+    fitting.firstOrNull { it.device.id == text }?.let { return listOf(it) }
     val exact = fitting.filter { with(it.device) { listOf(id, name, nativeId) }.any { full -> full.equals(text, ignoreCase = true) } }
     return exact.ifEmpty { fitting.filter { with(it.device) { listOf(id, name) }.any { full -> full.contains(text, ignoreCase = true) } } }
 }

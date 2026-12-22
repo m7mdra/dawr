@@ -13,6 +13,7 @@ import dawr.core.ProcessControl
 import dawr.core.ProcessRef
 import dawr.core.processControl
 import dawr.core.revoke
+import dawr.core.takeOver
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
@@ -232,6 +233,21 @@ class ExecCommandTest {
         assertEquals(Run(6, "", "dawr: stopped the command, because lease 1 was lost: revoked, I need the phone\n"), run.result())
         assertFalse(runs(pid))
         assertEquals(null, leaseState())
+    }
+
+    @Test
+    fun `a person who takes over stops the command and gets the device`() {
+        val run = inBackground(*sh("echo \$\$ > pid; sleep 50"))
+        waitForFile("pid")
+        val ledger = Ledger.open(DawrHome.resolve(mapOf("DAWR_HOME" to "$home")))
+
+        ledger.use { it.takeOver(1, "Sam", "a demo", setOf("android:avd:Pixel_7"), now) }
+
+        assertEquals(Run(6, "", "dawr: stopped the command, because lease 1 was lost: taken_over, a demo\n"), run.result())
+        val busy = dawr("claim", "--device", "Pixel")
+        assertEquals(3, busy.code)
+        assertContains(busy.err, "android:avd:Pixel_7  held by Sam for 0s, until released\n")
+        assertContains(dawr("status").out, Regex("Sam +- +0s +until released\n"))
     }
 
     @Test

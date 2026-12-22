@@ -22,6 +22,7 @@ fun Ledger.reap(now: Long) {
 private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> = activeLeases(db).filterNot { it.ending }.mapNotNull { lease ->
     when {
         lease.boundPid != null && !isAlive(lease.boundPid) -> lease to "owner_dead"
+        lease.expiresAt != null && now >= lease.expiresAt -> lease to "expired"
         lease.running -> null
         !lease.confirmed -> if (now - lease.grantedAt >= GRACE_SECS) lease to "unclaimed" else null
         lease.idleSecs != null && now - lease.lastActivity >= lease.idleSecs -> lease to "idle_expired"
@@ -29,9 +30,9 @@ private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> =
     }
 }
 
-/** While the computer sleeps a wait is not seen, but its process stays alive. */
+/** While the computer sleeps a wait is not seen, but its process stays alive. A person waits without a process. */
 private fun abandonedTickets(db: Connection, now: Long): List<Ticket> {
-    val silent = db.query("SELECT id, waiter_pid FROM tickets WHERE status = 'waiting' AND coalesce(waiter_seen, created_at) <= ?", now - GRACE_SECS) {
+    val silent = db.query("SELECT id, waiter_pid FROM tickets WHERE status = 'waiting' AND owner_kind <> 'human' AND coalesce(waiter_seen, created_at) <= ?", now - GRACE_SECS) {
         it.getLong("id") to it.longOrNull("waiter_pid")
     }.toMap()
     return waitingTickets(db).filter { it.id in silent && !isAlive(silent[it.id]) }

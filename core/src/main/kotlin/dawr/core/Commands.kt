@@ -76,15 +76,6 @@ fun Ledger.endCommand(command: RunningCommand, result: String, now: Long) = writ
     }
 }
 
-/** A running command stops, and `dawr exec` shows [message]. The device stays held until then. */
-fun Ledger.revoke(leaseId: Long, message: String?, now: Long): Lease {
-    reap(now)
-    return write { db ->
-        val lease = activeLeases(db).firstOrNull { it.id == leaseId } ?: throw UnknownLeaseException("Lease $leaseId is not active.")
-        end(db, lease, "revoked", now, message)
-    }
-}
-
 /** With these reasons a running command may finish. */
 private val FINISH_FIRST = setOf("released", "owner_dead")
 

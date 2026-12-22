@@ -106,7 +106,10 @@ private fun update(db: Connection, known: Device, device: FoundDevice, now: Long
 
 /** Only a person takes a device out of service or brings it back. */
 private fun setState(db: Connection, known: Device, state: DeviceState, now: Long) {
-    if (known.state == state || known.state == DeviceState.OUT_OF_SERVICE) return
+    if (known.state != state && known.state != DeviceState.OUT_OF_SERVICE) changeState(db, known, state, now)
+}
+
+internal fun changeState(db: Connection, known: Device, state: DeviceState, now: Long) {
     db.execute("UPDATE devices SET state = ? WHERE id = ?", state.id, known.id)
     db.record(Event(now, "device_state", known.id, detail = "${known.state.id} to ${state.id}"))
 }

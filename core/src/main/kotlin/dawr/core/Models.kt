@@ -62,7 +62,7 @@ data class ListedDevice(val device: Device, val lease: Lease?)
 
 /**
  * An active lease. The secret suffix is never part of it. [confirmed] is false until the ticket that got it collects it.
- * An [ending] one gives its device away when its last command exits.
+ * An [ending] one gives its device away when its last command exits. Only the lease of a person has a fixed end, [expiresAt].
  */
 data class Lease(
     val id: Long,
@@ -77,7 +77,10 @@ data class Lease(
     val confirmed: Boolean,
     val running: Boolean,
     val boundPid: Long? = null,
-)
+    val expiresAt: Long? = null,
+) {
+    val ofPerson get() = ownerKind == "human"
+}
 
 /** A waiting queue ticket. The secret suffix is never part of it. */
 data class Ticket(
