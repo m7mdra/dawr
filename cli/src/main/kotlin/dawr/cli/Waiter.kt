@@ -26,21 +26,25 @@ internal class Waiter(
     private val err: (String) -> Unit,
     private val timing: Timing,
 ) {
-    /** Returns [Turn.Waiting] only when the [timeout] has passed. It finishes a look that it runs, even if that takes longer. */
-    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null): Turn = Looks().use { wait(ledger, ticket, timeout, it) }
+    /**
+     * Returns [Turn.Waiting] only when the [timeout] has passed. It finishes a look that it runs, even if that takes longer.
+     * The lease ends when the process [boundPid] is gone.
+     */
+    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null, boundPid: Long? = null): Turn =
+        Looks().use { wait(ledger, ticket, timeout, boundPid, it) }
 
-    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, looks: Looks): Turn {
+    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, boundPid: Long?, looks: Looks): Turn {
         val start = System.nanoTime()
         val pid = ProcessHandle.current().pid()
         var leases: Set<Long>? = null
         while (true) {
-            val turn = when (val turn = ledger.checkIn(ticket, pid, now())) {
+            val turn = when (val turn = ledger.checkIn(ticket, pid, now(), boundPid)) {
                 is Turn.Granted -> return turn
                 is Turn.Waiting -> turn
             }
             val left = timeout?.minusNanos(System.nanoTime() - start) ?: timing.pause
             val timeIsUp = !left.isPositive
-            if (timeIsUp && !looks.looking) return ledger.stopWaiting(ticket, now())
+            if (timeIsUp && !looks.looking) return ledger.stopWaiting(ticket, now(), boundPid)
             // When a lease ends, a device may be free.
             if (leases == null || leases.any { it !in turn.leases }) looks.wanted = true
             leases = turn.leases

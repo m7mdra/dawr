@@ -31,6 +31,7 @@ cli/build/install/dawr/bin/dawr status --json
 | `dawr claim` | Takes a free device and prints its lease |
 | `dawr wait --ticket TICKET` | Waits until a queue ticket has a device, then prints the lease |
 | `dawr cancel TICKET` | Leaves the queue |
+| `dawr boot LEASE` | Starts the leased emulator or simulator and waits until it can be used |
 | `dawr exec LEASE -- COMMAND` | Runs a command on the leased device |
 | `dawr renew LEASE` | Resets the idle timer |
 | `dawr release LEASE` | Ends the lease and frees the device |
@@ -51,6 +52,8 @@ The part after the dash is a secret that only `claim` or `wait` prints, once. `e
 A lease ends after 30 minutes without activity. Change that with `--idle 2h`, or with `DAWR_IDLE_SECS` for every claim. While a command runs under `dawr exec`, its lease never ends as idle, however long the command takes. The idle time starts when the command has finished. Dawr does not see a command that runs without `exec`.
 
 When a lease is released while a command runs, the command may finish. The device goes to the next agent after that.
+
+`--bind-pid PID` also ends the lease when that process is gone, such as the shell or the agent that claimed it.
 
 `--platform`, `--kind`, `--device` and `--min-os` choose the device. `claim` exits 3 when every match is held, and 4 when there is no match that can be used. It takes only a device that answered just now.
 
@@ -82,7 +85,19 @@ Dawr stops a command together with everything it started: it asks first and kill
 
 With a terminal as input, a command shares the session of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
 
+A tool that opens a new terminal for its command, such as `script`, also gives it a new session. Dawr stops the tool, and the command under it gets a SIGHUP, which it can ignore.
+
 When `dawr exec` itself is killed, the next `dawr` command stops what it left running.
+
+## Starting a device
+
+`claim` prefers a device that runs, and otherwise gives out an AVD or a simulator that is shut down. Start that one first:
+
+```sh
+dawr boot 7-k3f9x2mq
+```
+
+It returns when Android or iOS has started, and exits 5 when that takes longer than `--timeout`, which is 5 minutes by default. Run it again to wait longer. The device keeps running afterwards. What an emulator prints is in `boot-NAME.log` in the folder of the ledger.
 
 ## Queue
 

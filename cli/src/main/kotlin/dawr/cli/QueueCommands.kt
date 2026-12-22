@@ -29,12 +29,13 @@ internal class WaitCommand(
         .convert { HolderKey.parse(it) ?: fail(TICKET_FORM) }.required()
     private val timeout by option("--timeout", help = "Stop after this time, such as 50s. The ticket keeps its place for ${GRACE_SECS / 60}m")
         .convert { text -> parseDuration(text)?.let(Duration::ofSeconds) ?: fail("use a time such as 90s, 30m or 2h") }
+    private val boundPid by bindPidOption()
     private val json by option("--json", help = "Print JSON").flag()
 
     override fun help(context: Context) = "Waits until a ticket has a device, then prints the lease."
 
     override fun run() = asHolder {
-        when (val turn = openLedger().use { waiter.wait(it, ticket, timeout) }) {
+        when (val turn = openLedger().use { waiter.wait(it, ticket, timeout, boundPid) }) {
             is Turn.Granted -> out(if (json) turn.lease.toJson() else turn.lease.toText())
             is Turn.Waiting -> {
                 val message = "wait timed out: ticket ${ticket.id} is at position ${turn.position}. " +

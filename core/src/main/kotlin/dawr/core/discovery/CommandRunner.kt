@@ -1,5 +1,7 @@
 package dawr.core.discovery
 
+import dawr.core.PosixProcesses
+import java.io.File
 import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
@@ -51,6 +53,15 @@ class SystemCommandRunner(private val timeout: Duration = Duration.ofSeconds(20)
         } catch (failure: IOException) {
             throw ToolFailedException("it did not start: ${failure.message}")
         }
+}
+
+/** Starts a command that stays when this process and everything in its session are stopped. Returns its pid. */
+internal fun startDetached(command: List<String>, log: Path): Long {
+    if (File.separatorChar != '/') {
+        return ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start().pid()
+    }
+    val script = "log=$1; shift; exec \"$@\" > \"\$log\" 2>&1 < /dev/null"
+    return PosixProcesses { true }.start(listOf("/bin/sh", "-c", script, "sh", "$log") + command, System.getenv()).pid
 }
 
 internal fun <T> withTempFile(block: (Path) -> T): T {

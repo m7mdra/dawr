@@ -126,4 +126,14 @@ class AppleProvidersTest {
     fun `a simulator is skipped by its visibility class alone`() {
         assertEquals(emptyList(), iPhone(""""pairingState":"paired","tunnelState":"connected","transportType":"sameMachine"""", visibility = "simulators"))
     }
+
+    @Test
+    fun `a simulator boots, and is ready when simctl says so`() {
+        val simulator = Device("ios:UDID-1", IOS_SIM, "UDID-1", "iPhone 17", "iOS 27", SHUTDOWN)
+        val tools = tools("xcrun simctl boot UDID-1" to "", "xcrun simctl bootstatus UDID-1" to "Finished\n")
+
+        assertEquals(null, SimctlProvider(xcrun, tools).boot(simulator, Path("unused")))
+        assertEquals(true, SimctlProvider(xcrun, tools).isReady(simulator))
+        assertEquals(false, SimctlProvider(xcrun, tools()).isReady(simulator))
+    }
 }

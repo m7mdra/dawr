@@ -40,6 +40,7 @@ internal fun activeLeases(db: Connection) =
             ending = it.longOrNull("ending_at") != null,
             confirmed = it.longOrNull("confirmed_at") != null,
             running = it.getBoolean("running"),
+            boundPid = it.longOrNull("bound_pid"),
         )
     }
 

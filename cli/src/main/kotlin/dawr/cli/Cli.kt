@@ -24,6 +24,7 @@ class Cli(
     private val timing: Timing = Timing(),
 ) {
     fun run(args: List<String>): Int {
+        val home = DawrHome.resolve(env)
         val waiter = Waiter(::openLedger, providers, clock, err, timing)
         val root = DawrCommand().subcommands(
             ListCommand(::openLedger, providers, clock, out, err),
@@ -31,6 +32,7 @@ class Cli(
             ClaimCommand(::openLedger, providers, waiter, env, clock, out, err),
             WaitCommand(::openLedger, waiter, out),
             CancelCommand(::openLedger, clock, out),
+            BootCommand(::openLedger, providers, home, clock, timing.pause, out, err),
             ExecCommand(::openLedger, providers, CommandWatcher(clock, err, timing.pause), env, clock, err),
             RenewCommand(::openLedger, clock, out),
             ReleaseCommand(::openLedger, clock, out),

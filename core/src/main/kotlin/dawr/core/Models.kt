@@ -8,6 +8,8 @@ enum class DeviceKind(val id: String, val platform: String) {
     DESKTOP("desktop", "desktop"),
     ;
 
+    val canBoot get() = this == ANDROID_EMU || this == IOS_SIM
+
     /** No source finds these. The others come only from a source, so one device cannot get a second entry by hand. */
     val addedByHand get() = this == DESKTOP
 
@@ -74,6 +76,7 @@ data class Lease(
     val ending: Boolean,
     val confirmed: Boolean,
     val running: Boolean,
+    val boundPid: Long? = null,
 )
 
 /** A waiting queue ticket. The secret suffix is never part of it. */

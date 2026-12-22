@@ -27,6 +27,12 @@ import dawr.core.claim
 import dawr.core.refreshDevices
 import java.time.Clock
 
+internal fun CliktCommand.bindPidOption() = option("--bind-pid", metavar = "PID", help = "End the lease when this process is gone")
+    .convert { text ->
+        val pid = text.toLongOrNull() ?: fail("a pid is a number")
+        if (ProcessHandle.of(pid).map { it.isAlive }.orElse(false)) pid else fail("there is no process $pid")
+    }
+
 internal class ClaimCommand(
     private val openLedger: () -> Ledger,
     private val providers: List<DeviceProvider>,
@@ -44,6 +50,7 @@ internal class ClaimCommand(
     private val purpose by option("--purpose", help = "What the device is for")
     private val idle by option("--idle", help = "End the lease after this time without activity, such as 90s, 30m or 2h")
         .convert { parseDuration(it) ?: fail("use a time such as 90s, 30m or 2h") }
+    private val boundPid by bindPidOption()
     private val wait by option("--wait", help = "When every match is held, join the queue and wait for a device").flag()
     private val queue by option("--queue", help = "When every match is held, join the queue and print a ticket for `dawr wait`").flag()
     private val json by option("--json", help = "Print JSON").flag()
@@ -51,8 +58,9 @@ internal class ClaimCommand(
     override fun help(context: Context) = "Takes a free device. Give it back with `dawr release`."
 
     override fun run() {
-        val request = ClaimRequest(Want(platform, kind, device, minOs), ownerLabel(), purpose, idle ?: defaultIdle())
+        val request = ClaimRequest(Want(platform, kind, device, minOs), ownerLabel(), purpose, idle ?: defaultIdle(), boundPid)
         if (wait && queue) throw UsageError("Use --wait or --queue, not both.")
+        if (queue && boundPid != null) throw UsageError("A ticket has no lease yet. Give --bind-pid to `dawr wait`.")
         val result = openLedger().use { ledger ->
             val refresh = ledger.refreshDevices(providers, clock)
             refresh.warnings.forEach { err("dawr: $it") }
@@ -69,7 +77,7 @@ internal class ClaimCommand(
 
     private fun waitFor(ledger: Ledger, queued: ClaimResult.Queued): ClaimResult.Granted {
         err("dawr: waiting with ticket ${queued.ticket} at position ${queued.position}")
-        return (asHolder { waiter.wait(ledger, queued.ticket) } as Turn.Granted).lease
+        return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid) } as Turn.Granted).lease
     }
 
     private fun now() = clock.instant().epochSecond

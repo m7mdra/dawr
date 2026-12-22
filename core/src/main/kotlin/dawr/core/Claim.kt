@@ -23,7 +23,8 @@ data class Want(
     @SerialName("min_os") val minOs: Int? = null,
 )
 
-data class ClaimRequest(val want: Want, val owner: String, val purpose: String?, val idleSecs: Long)
+/** The lease ends when the process [boundPid] is gone. A ticket does not keep it, so its wait gives it again. */
+data class ClaimRequest(val want: Want, val owner: String, val purpose: String?, val idleSecs: Long, val boundPid: Long? = null)
 
 sealed interface ClaimResult {
     /** [key] exists only here. The ledger keeps a hash of its secret. */
@@ -93,10 +94,10 @@ private fun grant(db: Connection, device: Device, request: ClaimRequest, now: Lo
     val secret = HolderKey.newSecret()
     val id = db.query(
         """
-        INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, token_hash, confirmed_at, last_activity, idle_secs)
-        VALUES (?, ?, 'agent', ?, ?, ?, ?, ?, ?) RETURNING id
+        INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, token_hash, confirmed_at, last_activity, idle_secs, bound_pid)
+        VALUES (?, ?, 'agent', ?, ?, ?, ?, ?, ?, ?) RETURNING id
         """.trimIndent(),
-        device.id, request.owner, request.purpose, now, HolderKey.hash(secret), now, now, request.idleSecs,
+        device.id, request.owner, request.purpose, now, HolderKey.hash(secret), now, now, request.idleSecs, request.boundPid,
     ) { it.getLong("id") }.single()
     db.record(Event(now, "granted", device.id, id, owner = request.owner, detail = request.purpose))
     return ClaimResult.Granted(HolderKey(id, secret), device, request.idleSecs)

@@ -1,17 +1,23 @@
 package dawr.cli
 
 import dawr.core.ClaimResult
+import dawr.core.Device
 import dawr.core.DeviceState
+
+/** Only `claim` and `wait` print the secret of a [lease]. */
+internal fun useLine(lease: String, device: Device) =
+    "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
 
 /** What an agent reads when it gets a device. */
 internal fun ClaimResult.Granted.toText(): String {
-    val details = listOfNotNull(device.nativeId, device.os, device.state.id.takeIf { device.state == DeviceState.SHUTDOWN }).joinToString(", ")
-    val address = if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
-    return """
-        lease: $key
-        device: ${device.id} ($details)
-        idle timeout: ${exactDuration(idleSecs)}
-        use: dawr exec $key -- <command>$address
-        release: dawr release $key
-    """.trimIndent()
+    val shutDown = device.state == DeviceState.SHUTDOWN
+    val details = listOfNotNull(device.nativeId, device.os, device.state.id.takeIf { shutDown }).joinToString(", ")
+    return listOfNotNull(
+        "lease: $key",
+        "device: ${device.id} ($details)",
+        "idle timeout: ${exactDuration(idleSecs)}",
+        "boot: dawr boot $key".takeIf { shutDown },
+        "use: ${useLine("$key", device)}",
+        "release: dawr release $key",
+    ).joinToString("\n")
 }
