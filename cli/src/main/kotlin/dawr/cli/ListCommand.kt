@@ -24,7 +24,7 @@ internal class ListCommand(
 
     override fun run() {
         val devices = openLedger().use { ledger ->
-            ledger.refreshDevices(providers, clock.instant().epochSecond).forEach { err("dawr: $it") }
+            ledger.refreshDevices(providers, clock).warnings.forEach { err("dawr: $it") }
             ledger.listDevices()
         }
         out(if (json) devices.toJson() else text(devices))

@@ -106,7 +106,7 @@ class AdbProviderTest {
         val online = discover("adb devices -l" to header + "10.0.0.5:5555 device transport_id:3\n", "emulator -list-avds" to "")
 
         assertEquals(Discovery(emptyList()), offline)
-        assertEquals(Discovery(emptyList(), listOf("cannot identify the phone at 10.0.0.5:5555")), online)
+        assertEquals(Discovery(emptyList(), listOf("cannot identify the phone at 10.0.0.5:5555"), setOf("10.0.0.5:5555")), online)
     }
 
     @Test
@@ -119,13 +119,15 @@ class AdbProviderTest {
 
         assertEquals(listOf("android:PHONE0001"), found.devices.map { it.id })
         assertEquals(listOf("cannot read the AVD name of emulator-5554"), found.warnings)
+        assertEquals(setOf("emulator-5554"), found.unanswered)
     }
 
     @Test
     fun `an online phone whose details fail is left out with a warning`() {
         val found = discover("adb devices -l" to header + "PHONE0001 device usb:1-1 model:SM_G991B transport_id:2\n", "emulator -list-avds" to "Pixel_7\n")
 
-        assertEquals(Discovery(emptyList(), listOf("cannot identify the phone at PHONE0001")), found)
+        val stopped = FoundDevice("android:avd:Pixel_7", ANDROID_EMU, "Pixel_7", "Pixel_7", null, null, SHUTDOWN)
+        assertEquals(Discovery(listOf(stopped), listOf("cannot identify the phone at PHONE0001"), setOf("PHONE0001")), found)
     }
 
     @Test
@@ -189,7 +191,7 @@ class AdbProviderTest {
             "emulator -list-avds" to "Pixel_7\n",
         )
 
-        assertEquals(Discovery(emptyList(), listOf("cannot read the AVD name of 127.0.0.1:5555")), found)
+        assertEquals(Discovery(emptyList(), listOf("cannot read the AVD name of 127.0.0.1:5555"), setOf("127.0.0.1:5555")), found)
     }
 
     @Test
@@ -223,5 +225,30 @@ class AdbProviderTest {
     fun `a failing adb fails the source, and no adb means no source`() {
         assertFailsWith<ToolFailedException> { discover() }
         assertFalse(AdbProvider(null, Path("/sdk/emulator"), tools()).isAvailable())
+    }
+
+    @Test
+    fun `two phones with the same hardware serial are both left out`() {
+        val found = discover(
+            "adb devices -l" to header + "CABLE1 device usb:1-1 transport_id:1\nCABLE2 device usb:1-2 transport_id:2\nPHONE0002 device usb:1-3 transport_id:3\n",
+            properties("CABLE1") to values("P", 14, 34, "0123456789ABCDEF"),
+            properties("CABLE2") to values("P", 14, 34, "0123456789ABCDEF"),
+            properties("PHONE0002") to values("Q", 14, 34, "PHONE0002"),
+            "emulator -list-avds" to "",
+        )
+
+        assertEquals(listOf("android:PHONE0002"), found.devices.map { it.id })
+        assertEquals(listOf("CABLE1 and CABLE2 report the same serial 0123456789ABCDEF"), found.warnings)
+        assertEquals(setOf("CABLE1", "CABLE2"), found.unanswered)
+    }
+
+    @Test
+    fun `an offline local address may be an AVD, so none is called stopped, but an offline Wi-Fi phone may not`() {
+        fun avds(address: String) = discover("adb devices -l" to header + "$address offline transport_id:1\n", "emulator -list-avds" to "Pixel_7\n")
+
+        listOf("127.0.0.1:5555", "localhost:5555", "[::1]:5555").forEach { assertEquals(Discovery(emptyList()), avds(it)) }
+        listOf("10.0.0.5:5555", "adb-PHONE0001-abc._adb._tcp", "adb-PHONE0001-abc._adb-tls-connect._tcp").forEach {
+            assertEquals(listOf("android:avd:Pixel_7" to SHUTDOWN), avds(it).devices.map { device -> device.id to device.state })
+        }
     }
 }

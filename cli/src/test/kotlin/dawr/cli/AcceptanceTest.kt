@@ -166,4 +166,16 @@ class AcceptanceTest {
         )
         assertEquals(emptyList(), temp.resolve("calls").readLines().filterNot(readOnly::matches))
     }
+
+    @Test
+    fun `lists that run at once share their looks for devices`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        fake(tools, "adb", "sleep 1; echo 'List of devices attached'")
+
+        val runs = List(8) { start("list") }.map { it.finish() }
+
+        assertEquals(setOf(0), runs.map { it.first }.toSet(), runs.joinToString("\n") { it.second })
+        val looks = temp.resolve("calls").readLines().count { it == "adb devices -l" }
+        assertTrue(looks < 8, "$looks looks")
+    }
 }

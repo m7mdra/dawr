@@ -9,7 +9,7 @@ import java.sql.DriverManager
 import java.sql.SQLException
 
 /** The SQLite file that holds devices, leases, tickets and events. */
-class Ledger private constructor(private val connection: Connection) : AutoCloseable {
+class Ledger private constructor(internal val home: DawrHome, private val connection: Connection) : AutoCloseable {
 
     /** Runs [block] in a `BEGIN IMMEDIATE` transaction and rolls back if it throws. */
     internal fun <T> write(block: (Connection) -> T): T = transaction("BEGIN IMMEDIATE", block)
@@ -41,7 +41,7 @@ class Ledger private constructor(private val connection: Connection) : AutoClose
             val connection = connect(home.create(), config)
             try {
                 turnOnWal(connection)
-                val ledger = Ledger(connection)
+                val ledger = Ledger(home, connection)
                 if (!Migrations.isCurrent(connection)) ledger.write(Migrations::apply)
                 return ledger
             } catch (failure: Throwable) {
