@@ -50,10 +50,14 @@ internal class PosixProcesses(private val session: () -> Boolean = { !Posix.isTe
     /** Everything that belongs to the command and still runs. */
     private fun running(process: ProcessRef) = inSession(process).ifEmpty { treeOf(process).alive() }
 
+    /** During a look a process can start a child and exit, and then the look sees neither. Only a second empty one counts. */
+    private fun inSession(process: ProcessRef) = lookInSession(process).ifEmpty { lookInSession(process) }
+
     /** A pid is not used again while a session has it, so only a leader can show that the session is another one. */
-    private fun inSession(process: ProcessRef): List<ProcessRef> {
-        val leader = ProcessHandle.of(process.pid)
-        val ours = if (leader.isPresent) handleOf(process) != null else process.pid > 1 && process.startedAt >= bootedAt
+    private fun lookInSession(process: ProcessRef): List<ProcessRef> {
+        // One question, because the leader can go away between two.
+        val leaderStart = startOf(process.pid)
+        val ours = if (leaderStart != null) isStartOf(process, leaderStart) else process.pid > 1 && process.startedAt >= bootedAt
         if (!ours) return emptyList()
         return ProcessHandle.allProcesses().filter { Posix.session(it.pid()) == process.pid }.map { refOf(it.pid()) }.toList()
     }

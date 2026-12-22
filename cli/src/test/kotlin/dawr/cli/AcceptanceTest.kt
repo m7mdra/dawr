@@ -292,7 +292,11 @@ class AcceptanceTest {
         file.readText().trim()
     }
 
-    private fun runs(pid: String) = ProcessHandle.of(pid.toLong()).map { it.isAlive }.orElse(false)
+    /** Java also counts a process that has ended and waits for its parent to notice. */
+    private fun runs(pid: String): Boolean {
+        val state = ProcessBuilder("ps", "-o", "stat=", "-p", pid).start().inputReader().readText().trim()
+        return state.isNotEmpty() && !state.startsWith("Z")
+    }
 
     @Test
     fun `a command that runs longer than the idle time keeps its lease`() {
@@ -374,6 +378,20 @@ class AcceptanceTest {
         assertEquals(143, run.finish().first)
         assertTrue(!runs(pid))
         assertContains(start("status").finish().second, Regex("exec_ended .* exit 143\n"))
+    }
+
+    @Test
+    fun `a dawr exec that is asked to stop while its command starts leaves nothing behind`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+
+        // Its first step asks `dawr exec` to stop, which is earlier than any other process could.
+        val runs = List(6) { start("exec", lease, "--", "sh", "-c", "echo $$ > '$temp/early$it'; kill -TERM \$PPID; sleep 50") }
+        val pids = runs.indices.flatMap { files("early$it") }
+
+        assertEquals(List(6) { 143 }, runs.map { it.finish().first })
+        assertEquals(emptyList(), pids.filter(::runs))
     }
 
     /** Its emulator writes its pid when it starts. */

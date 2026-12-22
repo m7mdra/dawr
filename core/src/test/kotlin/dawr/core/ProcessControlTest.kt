@@ -6,6 +6,7 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readText
@@ -47,7 +48,11 @@ class ProcessControlTest {
         error("no $name")
     }
 
-    private fun runs(pid: Long) = ProcessHandle.of(pid).map { it.isAlive }.orElse(false)
+    /** Java also counts a process that has ended and waits for its parent to notice. */
+    private fun runs(pid: Long): Boolean {
+        val state = ProcessBuilder("ps", "-o", "stat=", "-p", "$pid").start().inputReader().readText().trim()
+        return state.isNotEmpty() && !state.startsWith("Z")
+    }
 
     @Test
     fun `a command gets its arguments and environment, and its exit code comes back`() {
@@ -107,6 +112,19 @@ class ProcessControlTest {
         processes.stop(process, Duration.ofSeconds(5))
 
         assertFalse(processes.isAlive(process) || runs(child))
+    }
+
+    @Test
+    fun `a command stays alive at the moment when its first process exits`() = repeat(20) {
+        val process = sh("sleep 0.4 & exit")
+        val looks = List(8) {
+            CompletableFuture.supplyAsync {
+                val end = System.nanoTime() + 200_000_000
+                generateSequence { processes.isAlive(process) }.takeWhile { System.nanoTime() < end }.all { it }
+            }
+        }
+
+        assertTrue(looks.all { it.get() })
     }
 
     /** As `timeout` does. It ignores the request to stop. */

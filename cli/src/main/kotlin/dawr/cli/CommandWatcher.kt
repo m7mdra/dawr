@@ -4,7 +4,6 @@ import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.ProcessControl
-import dawr.core.ProcessRef
 import dawr.core.RunningCommand
 import dawr.core.STOP_GRACE
 import dawr.core.beat
@@ -16,8 +15,6 @@ import dawr.core.stopCommand
 import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** Runs a command and keeps its lease in use. Every [pause] it checks that the lease is still there. */
 internal class CommandWatcher(
@@ -28,8 +25,8 @@ internal class CommandWatcher(
 ) {
     /** Returns the exit code for `dawr exec`. */
     fun run(ledger: Ledger, key: HolderKey, command: List<String>, env: Map<String, String>, max: Duration?): Int =
-        StopWithUs().use { guard ->
-            val running = ledger.startCommand(key, commandLine(command), now()) { processes.start(command, env).also { guard.process = it } }
+        StopWithUs { processes.stop(it, STOP_GRACE) }.use { guard ->
+            val running = ledger.startCommand(key, commandLine(command), now()) { guard.start { processes.start(command, env) } }
             val ledgerErrors = LedgerErrors()
             val end = watch(ledger, running, max, ledgerErrors)
             if (end is End.Exited) waitForLeftovers(running)
@@ -40,7 +37,7 @@ internal class CommandWatcher(
                 } else {
                     err("dawr: a part of the command does not stop. Its device stays held until it does.")
                 }
-                guard.process = null
+                guard.finished()
             }
             end.message?.let { err("dawr: $it") }
             end.code
@@ -88,32 +85,6 @@ internal class CommandWatcher(
             } catch (failure: SQLException) {
                 if (!reported) err("dawr: cannot use the ledger: ${failure.message}. The command goes on.")
                 reported = true
-            }
-        }
-    }
-
-    /** Stops the command when this process ends early, by a signal or a failure. After a signal the ledger can still note it. */
-    private inner class StopWithUs : AutoCloseable {
-        @Volatile var process: ProcessRef? = null
-        private val done = CountDownLatch(1)
-        private val hook = Thread {
-            process?.let {
-                processes.stop(it, STOP_GRACE)
-                done.await(3, TimeUnit.SECONDS)
-            }
-        }
-
-        init {
-            Runtime.getRuntime().addShutdownHook(hook)
-        }
-
-        override fun close() {
-            process?.let { processes.stop(it, STOP_GRACE) }
-            done.countDown()
-            try {
-                Runtime.getRuntime().removeShutdownHook(hook)
-            } catch (_: IllegalStateException) {
-                // The hook is running.
             }
         }
     }
