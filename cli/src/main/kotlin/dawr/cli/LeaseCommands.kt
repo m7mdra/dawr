@@ -1,0 +1,55 @@
+package dawr.cli
+
+import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.parameters.arguments.argument
+import com.github.ajalt.clikt.parameters.arguments.convert
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.option
+import dawr.core.ExitCode
+import dawr.core.Lease
+import dawr.core.LeaseKey
+import dawr.core.Ledger
+import dawr.core.NotHolderException
+import dawr.core.UnknownLeaseException
+import dawr.core.release
+import dawr.core.renew
+import java.time.Clock
+
+/** A command that only the holder of a lease may run. */
+internal abstract class LeaseCommand(name: String, private val openLedger: () -> Ledger, private val clock: Clock, private val out: (String) -> Unit) :
+    CliktCommand(name) {
+    private val key by argument("LEASE", help = "Lease id with its suffix, as `dawr claim` printed it")
+        .convert { LeaseKey.parse(it) ?: fail("a lease id looks like 7-k3f9x2mq") }
+    private val json by option("--json", help = "Print JSON").flag()
+
+    protected abstract fun change(ledger: Ledger, key: LeaseKey, now: Long): Lease
+    protected abstract fun text(lease: Lease): String
+    protected abstract fun json(lease: Lease): String
+
+    override fun run() {
+        val lease = try {
+            openLedger().use { change(it, key, clock.instant().epochSecond) }
+        } catch (refused: NotHolderException) {
+            throw CliktError(refused.message, statusCode = ExitCode.NOT_HOLDER.code)
+        } catch (unknown: UnknownLeaseException) {
+            throw CliktError(unknown.message, statusCode = ExitCode.UNKNOWN_LEASE.code)
+        }
+        out(if (json) json(lease) else text(lease))
+    }
+}
+
+internal class RenewCommand(openLedger: () -> Ledger, clock: Clock, out: (String) -> Unit) : LeaseCommand("renew", openLedger, clock, out) {
+    override fun help(context: Context) = "Resets the idle timer of a lease."
+    override fun change(ledger: Ledger, key: LeaseKey, now: Long) = ledger.renew(key, now)
+    override fun text(lease: Lease) = "Renewed lease ${lease.id}." + lease.idleSecs?.let { " It expires after ${exactDuration(it)} without activity." }.orEmpty()
+    override fun json(lease: Lease) = lease.toJson()
+}
+
+internal class ReleaseCommand(openLedger: () -> Ledger, clock: Clock, out: (String) -> Unit) : LeaseCommand("release", openLedger, clock, out) {
+    override fun help(context: Context) = "Ends a lease and frees its device."
+    override fun change(ledger: Ledger, key: LeaseKey, now: Long) = ledger.release(key, now)
+    override fun text(lease: Lease) = "Released lease ${lease.id}. ${lease.deviceId} is free."
+    override fun json(lease: Lease) = lease.toReleasedJson()
+}

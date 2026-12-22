@@ -1,5 +1,6 @@
 package dawr.cli
 
+import dawr.core.ClaimResult
 import dawr.core.Device
 import dawr.core.Lease
 import dawr.core.ListedDevice
@@ -32,9 +33,21 @@ internal fun List<ListedDevice>.toJson(): String = json.encodeToString(
 
 internal fun Device.toJson(): String = json.encodeToString(deviceJson(this))
 
+internal fun ClaimResult.Granted.toJson(): String = json.encodeToString(GrantedJson(key.toString(), deviceJson(device), idleSecs))
+
+internal fun Lease.toJson(): String = json.encodeToString(leaseJson(this))
+
+internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released"))
+
 private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
 
 private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending) }
+
+@Serializable
+private data class GrantedJson(val lease: String, val device: DeviceJson, val idleSecs: Long)
+
+@Serializable
+private data class ReleasedJson(val id: Long, val deviceId: String, val endReason: String)
 
 @Serializable
 private data class ListJson(val devices: List<ListedDeviceJson>)

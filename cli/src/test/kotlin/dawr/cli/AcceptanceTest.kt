@@ -178,4 +178,43 @@ class AcceptanceTest {
         val looks = temp.resolve("calls").readLines().count { it == "adb devices -l" }
         assertTrue(looks < 8, "$looks looks")
     }
+
+    private fun onePhone() = fake(
+        tools, "adb",
+        """
+        case "$*" in
+          "devices -l") printf 'List of devices attached\nPHONE0001 device usb:1-1\n' ;;
+          "-s PHONE0001 shell "*) printf 'SM-G991B\n14\n34\nPHONE0001\nqcom\n\n\n' ;;
+          *) exit 1 ;;
+        esac
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `ten claims at once give one lease and nine busy answers`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+
+        repeat(3) { round ->
+            val runs = List(10) { start("claim", "--platform", "android", "--owner", "agent$it") }.map { it.finish() }
+
+            assertEquals(mapOf(0 to 1, 3 to 9), runs.groupingBy { it.first }.eachCount(), "round $round\n" + runs.joinToString("\n") { it.second })
+            val key = runs.single { it.first == 0 }.second.lines().single { it.startsWith("lease: ") }.removePrefix("lease: ")
+            assertEquals(8, start("release", key.substringBefore('-')).finish().first)
+            assertEquals(0, start("release", key).finish().first)
+        }
+    }
+
+    @Test
+    fun `an idle lease ends and the device can be claimed again`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+
+        assertEquals(0, start("claim", env = mapOf("DAWR_IDLE_SECS" to "2")).finish().first)
+        assertEquals(3, start("claim").finish().first)
+        Thread.sleep(2_100)
+
+        assertEquals(0, start("claim").finish().first)
+        assertContains(start("status").finish().second, "idle_expired")
+    }
 }
