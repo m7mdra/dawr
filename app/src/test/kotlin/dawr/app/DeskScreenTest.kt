@@ -69,6 +69,15 @@ class DeskScreenTest {
     }
 
     @Test
+    fun `a claim that takes a while shows on its card`() = runComposeUiTest {
+        val cards = arrayOf(Card(device(), null, null, null), Card(device(name = "Galaxy"), null, null, null))
+        setContent { DeskTheme(inDark = false) { DeskScreen(DeskState(board(*cards), NOW, claiming = setOf("android:Pixel")), {}) } }
+
+        onNodeWithText("Claiming").assertIsDisplayed()
+        onAllNodesWithText("Claim").assertCountEquals(1)
+    }
+
+    @Test
     fun `revoke and take over ask first and pass the reason on`() = screen(board(Card(device(), lease(), "adb logcat", NOW - 60))) { actions ->
         click("Revoke")
         onNodeWithText("This ends lease 7. It stops the command that login-tests runs now.").assertIsDisplayed()

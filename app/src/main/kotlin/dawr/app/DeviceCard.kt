@@ -32,9 +32,9 @@ import dawr.core.Lease
 
 private val lengths = listOf("Until I release it" to null, "For 30 minutes" to 1_800L, "For 1 hour" to 3_600L, "For 2 hours" to 7_200L, "For 4 hours" to 14_400L)
 
-/** A free device needs less room. [waiting] is true when the person has a ticket for this device. */
+/** A free device needs less room. [waiting] is true when the person has a ticket for this device, [claiming] while a claim of theirs runs. */
 @Composable
-fun DeviceCard(card: Card, now: Long, waiting: Boolean, onAction: (Action) -> Unit) {
+fun DeviceCard(card: Card, now: Long, waiting: Boolean, claiming: Boolean, onAction: (Action) -> Unit) {
     val lease = card.lease
     val shape = RoundedCornerShape(10.dp)
     Column(
@@ -49,7 +49,7 @@ fun DeviceCard(card: Card, now: Long, waiting: Boolean, onAction: (Action) -> Un
         Spacer(Modifier.height(10.dp))
         if (lease != null) Holder(card, lease, now)
         Spacer(Modifier.weight(1f))
-        Actions(card, waiting, onAction)
+        Actions(card, waiting, claiming, onAction)
     }
 }
 
@@ -88,14 +88,14 @@ private fun Holder(card: Card, lease: Lease, now: Long) {
 }
 
 @Composable
-private fun Actions(card: Card, waiting: Boolean, onAction: (Action) -> Unit) {
+private fun Actions(card: Card, waiting: Boolean, claiming: Boolean, onAction: (Action) -> Unit) {
     val device = card.device
     val lease = card.lease
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             lease == null && device.state == DeviceState.OUT_OF_SERVICE -> SmallButton("Restore") { onAction(Action.Restore(device.id)) }
             lease == null -> {
-                if (card.isFree) ClaimButton { onAction(Action.Claim(device.id, it)) }
+                if (claiming) Text("Claiming", color = colors.person, style = Type.small) else if (card.isFree) ClaimButton { onAction(Action.Claim(device.id, it)) }
                 SmallButton("Out of service") { onAction(Action.OutOfService(device.id)) }
             }
             lease.ofPerson -> SmallButton("Release") { onAction(Action.Release(lease.id)) }

@@ -31,12 +31,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
 
-/** [board] is null until the ledger was read, and stays when it cannot be read any more. [warnings] are from the last look. */
+/**
+ * [board] is null until the ledger was read, and stays when it cannot be read any more. [warnings] are from the last look.
+ * [claiming] holds the devices that the person has asked for and not got yet.
+ */
 data class DeskState(
     val board: Board? = null,
     val now: Long = 0,
     val warnings: List<String> = emptyList(),
     val problem: String? = null,
+    val claiming: Set<String> = emptySet(),
 )
 
 /** What a person can do. */
@@ -62,6 +66,9 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
 
     /** Devices that a ticket of the person has got. */
     val grants = Channel<Device>(Channel.UNLIMITED)
+
+    /** Held by a look, so a claim can wait for it. */
+    private val looking = Any()
 
     /** Null while a look runs, because the answer before it can be wrong by now. */
     @Volatile private var lastAnswer: Refresh? = null
@@ -99,7 +106,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
         } catch (failure: Exception) {
             before.copy(problem = describe(failure))
         }
-        current.update { after.copy(warnings = it.warnings) }
+        current.update { after.copy(warnings = it.warnings, claiming = it.claiming) }
         if (before.board != null && after.board != null) {
             granted(before.board, after.board).forEach(grants::trySend)
             if (after.board.queue.isNotEmpty() && leases(before.board).any { it !in leases(after.board) }) lastLook = null
@@ -107,7 +114,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     }
 
     /** Looks for devices and gives the free ones to the queue. Returns the ids of those that answered. */
-    fun look(): Set<String> {
+    fun look(): Set<String> = synchronized(looking) {
         lastLook = now()
         lastAnswer = null
         val answer = try {
@@ -119,13 +126,19 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
         lastAnswer = answer
         if (answer != null) current.update { it.copy(warnings = answer.warnings) }
         refresh()
-        return answer?.answered.orEmpty()
+        answer?.answered.orEmpty()
     }
 
+    private fun freshAnswer() = lastAnswer?.takeIf { now() - it.startedAt.epochSecond in 0..ANSWER_SECS }?.answered
+
     fun perform(action: Action) {
-        val fresh = lastAnswer?.takeIf { now() - it.startedAt.epochSecond in 0..ANSWER_SECS }?.answered
-        // Only a claim needs a device at once. The next look serves a ticket.
-        val answered = fresh ?: if (action is Action.Claim) look() else emptySet()
+        if (action !is Action.Claim) return perform(action, freshAnswer().orEmpty()) // The next look serves a ticket.
+        current.update { it.copy(claiming = it.claiming + action.deviceId) }
+        perform(action, freshAnswer() ?: synchronized(looking) { freshAnswer() ?: look() })
+        current.update { it.copy(claiming = it.claiming - action.deviceId) }
+    }
+
+    private fun perform(action: Action, answered: Set<String>) {
         try {
             withLedger { perform(it, action, answered) }
         } catch (refused: ActionRefusedException) {

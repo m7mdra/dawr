@@ -51,7 +51,7 @@ fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable (
             }
         }
         if (board == null) return@Column
-        if (board.cards.isEmpty()) NoDevices(Modifier.weight(1f)) else Cards(board, state.now, onAction, Modifier.weight(1f))
+        if (board.cards.isEmpty()) NoDevices(Modifier.weight(1f)) else Cards(board, state, onAction, Modifier.weight(1f))
         Row(Modifier.height(230.dp), Arrangement.spacedBy(12.dp)) {
             Panel("Queue", Modifier.weight(1f)) { Queue(board, state.now, onAction) }
             Panel("Events", Modifier.weight(1.4f)) { Events(board) }
@@ -71,10 +71,10 @@ private fun NoDevices(modifier: Modifier) = Box(modifier.fillMaxWidth(), Alignme
 }
 
 @Composable
-private fun Cards(board: Board, now: Long, onAction: (Action) -> Unit, modifier: Modifier) {
+private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit, modifier: Modifier) {
     val waitsFor = board.queue.filter { it.ownerKind == "human" }.map { it.wants.device }
     LazyVerticalGrid(GridCells.Adaptive(320.dp), modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(board.byInterest(), key = { it.device.id }) { DeviceCard(it, now, it.device.id in waitsFor, onAction) }
+        items(board.byInterest(), key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
     }
 }
 

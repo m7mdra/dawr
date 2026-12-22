@@ -238,7 +238,7 @@ class DeskTest {
     }
 
     @Test
-    fun `a claim waits for the look that runs`() {
+    fun `a claim waits for the look that runs and takes its answer`() {
         val phones = Phones("one")
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
@@ -259,10 +259,15 @@ class DeskTest {
         val claim = thread { desk.perform(Action.Claim("android:one", null)) }
         claim.join(300)
         val waited = claim.isAlive
+        desk.refresh()
+        val claiming = desk.state.value.claiming
         finish.countDown()
         listOf(look, claim).forEach(Thread::join)
 
         assertTrue(waited)
+        assertEquals(setOf("android:one"), claiming)
+        assertEquals(emptySet(), desk.state.value.claiming)
+        assertEquals(2, phones.looks)
         assertEquals(listOf("one is offline."), desk.refusals.all())
         assertEquals(null, desk.lease())
     }
