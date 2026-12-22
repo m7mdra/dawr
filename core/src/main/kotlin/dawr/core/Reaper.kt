@@ -19,8 +19,10 @@ fun Ledger.reap(now: Long) {
 }
 
 /** Each lease with the reason to end it. A lease whose command runs is in use, whatever the clock says. */
-private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> = activeLeases(db).filterNot { it.running }.mapNotNull { lease ->
+private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> = activeLeases(db).filterNot { it.ending }.mapNotNull { lease ->
     when {
+        lease.boundPid != null && !isAlive(lease.boundPid) -> lease to "owner_dead"
+        lease.running -> null
         !lease.confirmed -> if (now - lease.grantedAt >= GRACE_SECS) lease to "unclaimed" else null
         lease.idleSecs != null && now - lease.lastActivity >= lease.idleSecs -> lease to "idle_expired"
         else -> null

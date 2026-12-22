@@ -365,6 +365,63 @@ class AcceptanceTest {
         assertContains(start("status").finish().second, Regex("exec_ended .* exit 143\n"))
     }
 
+    /** Its emulator writes its pid when it starts. */
+    private fun oneShutDownAvd() {
+        fake(tools, "emulator", "[ \"$1\" = -list-avds ] && echo Pixel_7 && exit; echo running $2; echo $$ > '$temp/pid'; exec sleep 50")
+        fake(
+            tools, "adb",
+            """
+            [ -e '$temp/pid' ] || { [ "$*" = 'devices -l' ] && echo 'List of devices attached' && exit; exit 1; }
+            case "$*" in
+              "devices -l") printf 'List of devices attached\nemulator-5554 device transport_id:1\n' ;;
+              "-s emulator-5554 emu avd name") printf 'Pixel_7\r\nOK\r\n' ;;
+              "-s emulator-5554 shell getprop sys.boot_completed") echo 1 ;;
+              "-s emulator-5554 shell getprop "*) printf 'sdk\n16\n36\nX\nranchu\nPixel_7\n\n' ;;
+              *) exit 1 ;;
+            esac
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `claim, boot and exec work on an AVD that was shut down`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        oneShutDownAvd()
+        val lease = value("lease", start("claim").finish())
+        assertEquals(4, start("exec", lease, "--", "true").finish().first)
+
+        val boot = start("boot", lease)
+        val pid = files("pid").single()
+        try {
+            assertContains(boot.finish().second, "ready: android:avd:Pixel_7 (emulator-5554, Android 16)\n")
+
+            assertEquals(0 to "emulator-5554\n", start("exec", lease, "--", "sh", "-c", "echo \$ANDROID_SERIAL").finish())
+            assertTrue(runs(pid))
+            assertEquals("running Pixel_7", home.resolve("boot-Pixel_7.log").readText().trim())
+        } finally {
+            ProcessHandle.of(pid.toLong()).ifPresent { it.destroy() }
+        }
+    }
+
+    @Test
+    fun `an emulator that a script under exec has booted stays when the script ends`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        oneShutDownAvd()
+        start("add", "computer", "--kind", "desktop", "--name", "Computer").finish()
+        val computer = value("lease", start("claim", "--platform", "desktop").finish())
+        val avd = value("lease", start("claim", "--platform", "android").finish())
+
+        val script = start("exec", computer, "--", System.getProperty("dawr.bin"), "boot", avd)
+        val pid = files("pid").single()
+        try {
+            assertEquals(0, script.finish().first)
+            Thread.sleep(500)
+            assertTrue(runs(pid))
+        } finally {
+            ProcessHandle.of(pid.toLong()).ifPresent { it.destroy() }
+        }
+    }
+
     private fun value(name: String, run: Pair<Int, String>): String {
         assertEquals(0, run.first, run.second)
         return run.second.lines().first { it.startsWith("$name: ") }.removePrefix("$name: ")

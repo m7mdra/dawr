@@ -34,6 +34,17 @@ class AdbProvider(
 
     override fun isAtItsAddress(device: Device) = identify(AdbLine(device.nativeId, DeviceState.ONLINE, null), Problems())?.id == device.id
 
+    override fun boot(device: Device, log: Path): Long? {
+        if (emulator == null) throw ToolFailedException("the `emulator` tool is missing")
+        return startDetached(listOf("$emulator", "-avd", device.name), log)
+    }
+
+    override fun isReady(device: Device): Boolean {
+        val line = AdbLine.parse(adb("devices", "-l")).filter { it.state == DeviceState.ONLINE }
+            .firstOrNull { avdName(it)?.let(::avdId) == device.id } ?: return false
+        return attempt { adb("-s", line.serial, "shell", "getprop sys.boot_completed") }?.trim() == "1"
+    }
+
     private class Problems {
         val warnings = mutableListOf<String>()
         val unanswered = mutableSetOf<String>()
@@ -60,9 +71,12 @@ class AdbProvider(
         return if (line.emulatorPort || details?.emulator == true) avd(line, details, problems) else phone(line, details, problems)
     }
 
+    private fun avdName(line: AdbLine) =
+        if (line.emulatorPort) attempt { adb("-s", line.serial, "emu", "avd", "name") }?.lines()?.first()?.trim() else null
+
     private fun avd(line: AdbLine, details: Details?, problems: Problems): FoundDevice? {
-        val avd = if (line.emulatorPort) attempt { adb("-s", line.serial, "emu", "avd", "name") }?.lines()?.first()?.trim() else details?.avd
-        if (avd == null || !avdName.matches(avd)) {
+        val avd = avdName(line) ?: details?.avd
+        if (avd == null || !avdPattern.matches(avd)) {
             problems.noAnswer(line.serial, "cannot read the AVD name of ${line.serial}")
             return null
         }
@@ -97,7 +111,7 @@ class AdbProvider(
             return emptyList()
         }
         // The tool also prints log lines, which are never a valid AVD name.
-        return listed.lines().map { it.trim() }.filter { avdName.matches(it) && avdId(it) !in attached }
+        return listed.lines().map { it.trim() }.filter { avdPattern.matches(it) && avdId(it) !in attached }
             .map { FoundDevice(avdId(it), DeviceKind.ANDROID_EMU, it, it, null, null, DeviceState.SHUTDOWN) }
     }
 
@@ -135,7 +149,7 @@ class AdbProvider(
         }
 
     private companion object {
-        val avdName = Regex("[A-Za-z0-9._-]+")
+        val avdPattern = Regex("[A-Za-z0-9._-]+")
         val properties = listOf(
             "ro.product.model",
             "ro.build.version.release",

@@ -55,6 +55,24 @@ class AdbProviderTest {
     }
 
     @Test
+    fun `an AVD is ready when Android has booted`() {
+        var booted = ""
+        val answers = mapOf(
+            "adb devices -l" to { header + "emulator-5554 device transport_id:1\nemulator-5556 device transport_id:2\nemulator-5558 offline transport_id:3\n" },
+            "adb -s emulator-5554 emu avd name" to { "Tablet\r\nOK\r\n" },
+            "adb -s emulator-5556 emu avd name" to { "Pixel_7\r\nOK\r\n" },
+            "adb -s emulator-5556 shell getprop sys.boot_completed" to { booted },
+        )
+        val provider = AdbProvider(Path("/sdk/adb"), Path("/sdk/emulator"), FakeTools(answers))
+        val avd = Device("android:avd:Pixel_7", ANDROID_EMU, "Pixel_7", "Pixel_7", null, SHUTDOWN)
+
+        assertFalse(provider.isReady(avd))
+        booted = "1\r\n"
+        assertEquals(true, provider.isReady(avd))
+        assertFalse(provider.isReady(avd.copy(id = "android:avd:Other")))
+    }
+
+    @Test
     fun `tells whether a device is still at its address without asking others`() {
         val tools = tools(
             "adb -s emulator-5554 emu avd name" to "Pixel_7\r\nOK\r\n",

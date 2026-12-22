@@ -1,5 +1,6 @@
 package dawr.core.discovery
 
+import dawr.core.Device
 import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
@@ -11,7 +12,11 @@ import kotlinx.serialization.json.jsonObject
 import java.nio.file.Path
 
 /** iOS simulators, running or not. */
-class SimctlProvider(private val xcrun: Path?, private val runner: CommandRunner) : DeviceProvider {
+class SimctlProvider(
+    private val xcrun: Path?,
+    private val runner: CommandRunner,
+    private val quickRunner: CommandRunner = runner,
+) : DeviceProvider {
     override val name = "simctl"
     override val kinds = setOf(DeviceKind.IOS_SIM)
 
@@ -26,6 +31,20 @@ class SimctlProvider(private val xcrun: Path?, private val runner: CommandRunner
                     simulators.jsonArray.map { it.jsonObject }.filter { it.text("isAvailable") == "true" }.mapNotNull { simulator(it, version) }
                 },
             )
+        }
+
+    override fun boot(device: Device, log: Path): Long? {
+        runner.run(listOf("$xcrun", "simctl", "boot", device.nativeId))
+        return null
+    }
+
+    /** `bootstatus` blocks until the simulator has booted, so it gets only a short time. */
+    override fun isReady(device: Device) =
+        try {
+            quickRunner.run(listOf("$xcrun", "simctl", "bootstatus", device.nativeId))
+            true
+        } catch (_: ToolFailedException) {
+            false
         }
 
     private fun simulator(json: JsonObject, version: String): FoundDevice? {

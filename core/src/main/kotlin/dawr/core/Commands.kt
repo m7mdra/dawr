@@ -24,19 +24,26 @@ fun Ledger.startCommand(key: HolderKey, line: String, now: Long, start: () -> Pr
     var started: ProcessRef? = null
     try {
         return asHolder(key, now) { db, lease ->
-            val process = start().also { started = it }
-            val id = db.query(
-                "INSERT INTO execs(lease_id, exec_pid, child_pid, child_start, started_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-                lease.id, ProcessHandle.current().pid(), process.pid, process.startedAt, now,
-            ) { it.getLong("id") }.single()
-            touch(db, lease.id, now)
-            db.record(Event(now, "exec", lease.deviceId, lease.id, owner = lease.owner, detail = forLog(line)))
-            RunningCommand(id, lease.id, process)
+            record(db, lease, start().also { started = it }, line, now)
         }
     } catch (failure: Throwable) {
         started?.let { processes.stop(it, STOP_GRACE) }
         throw failure
     }
+}
+
+/** Marks the lease as in use while this process starts its device. */
+fun Ledger.startBoot(key: HolderKey, now: Long): RunningCommand =
+    asHolder(key, now) { db, lease -> record(db, lease, refOf(ProcessHandle.current().pid()), "dawr boot", now) }
+
+private fun record(db: Connection, lease: Lease, process: ProcessRef, line: String, now: Long): RunningCommand {
+    val id = db.query(
+        "INSERT INTO execs(lease_id, exec_pid, child_pid, child_start, started_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+        lease.id, ProcessHandle.current().pid(), process.pid, process.startedAt, now,
+    ) { it.getLong("id") }.single()
+    touch(db, lease.id, now)
+    db.record(Event(now, "exec", lease.deviceId, lease.id, owner = lease.owner, detail = forLog(line)))
+    return RunningCommand(id, lease.id, process)
 }
 
 /** Counts as activity on the lease. */

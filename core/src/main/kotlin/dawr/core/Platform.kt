@@ -1,5 +1,6 @@
 package dawr.core
 
+import java.nio.file.Path
 import java.time.Duration
 
 /** Finds the devices of some [kinds]. A provider that cannot run on this machine is skipped. */
@@ -12,6 +13,15 @@ interface DeviceProvider {
     /** Asks whether the device is online now, and still has its native id. */
     fun isAtItsAddress(device: Device): Boolean =
         discover().devices.any { it.id == device.id && it.nativeId == device.nativeId && it.state == DeviceState.ONLINE }
+
+    /**
+     * Starts a device that is shut down, without waiting for it. The device outlives this process. What it prints goes
+     * to [log]. Returns the pid of the process that is the device, or null when there is none.
+     */
+    fun boot(device: Device, log: Path): Long? = throw UnsupportedOperationException("$name cannot start a device.")
+
+    /** True when a device that was started can be used. */
+    fun isReady(device: Device): Boolean = true
 }
 
 /** A running command. The start time tells it apart from a later process with the same pid. */

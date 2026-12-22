@@ -65,7 +65,8 @@ internal class ExecCommand(
             device.id !in look.answered -> "does not answer"
             else -> return device
         }
-        throw CliktError("${device.id} $problem, so the command did not run.", statusCode = ExitCode.NO_MATCH.code)
+        val hint = if (device.state == DeviceState.SHUTDOWN) " Start it with `dawr boot $key`." else ""
+        throw CliktError("${device.id} $problem, so the command did not run.$hint", statusCode = ExitCode.NO_MATCH.code)
     }
 
     private fun confirms(provider: DeviceProvider, device: Device) =

@@ -260,6 +260,71 @@ class ExecTest {
     }
 
     @Test
+    fun `a lease does not end while its device boots, and a revoke is noticed`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val boot = ledger.startBoot(key, now = 100)
+
+        ledger.reap(now = 50_000)
+        assertEquals(true, ledger.lease(key.id)?.running)
+        ledger.revoke(key.id, null, now = 50_001)
+        assertEquals("revoked", ledger.lossOf(boot))
+        ledger.endCommand(boot, "ready", now = 50_002)
+
+        assertNull(ledger.lease(key.id))
+        assertEquals(listOf("granted", "exec: dawr boot", "ending: revoked", "exec_ended: ready", "revoked"), ledger.events())
+    }
+
+    @Test
+    fun `a dawr boot that died does not hold the lease`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val boot = ledger.startBoot(key, now = 100)
+        ledger.write { it.execute("UPDATE execs SET exec_pid = 999999, child_pid = 999999 WHERE id = ?", boot.id) }
+
+        ledger.reap(now = 159)
+        assertEquals(false, ledger.lease(key.id)?.running)
+        ledger.reap(now = 160)
+
+        assertNull(ledger.lease(key.id))
+    }
+
+    @Test
+    fun `a lease ends with the process it is bound to`() = withLedger { ledger ->
+        val owner = sleep()
+        val request = ClaimRequest(Want(), "a", null, 60, boundPid = owner.pid)
+        val key = assertIs<ClaimResult.Granted>(ledger.claim(request, setOf("android:P"), 100)).key
+        val ticket = assertIs<ClaimResult.Queued>(ledger.request(queue = true)).ticket
+
+        ledger.reap(now = 101)
+        assertEquals(false, ledger.lease(key.id)?.ending)
+        processes.stop(owner, Duration.ofSeconds(2))
+        ledger.reap(now = 102)
+
+        assertNull(ledger.lease(key.id))
+        assertEquals("Lease 1 has ended: owner_dead.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, now = 103) }.message)
+        ledger.grantQueue(setOf("android:P"), now = 103)
+        val next = assertIs<Turn.Granted>(ledger.checkIn(ticket, me, now = 103, boundPid = owner.pid)).lease.key
+        ledger.reap(now = 104)
+        assertNull(ledger.lease(next.id))
+    }
+
+    @Test
+    fun `a command may finish when the process of its lease is gone`() = withLedger { ledger ->
+        val owner = sleep()
+        val key = assertIs<ClaimResult.Granted>(ledger.claim(ClaimRequest(Want(), "a", null, 60, boundPid = owner.pid), setOf("android:P"), 100)).key
+        val command = ledger.run(key)
+        processes.stop(owner, Duration.ofSeconds(2))
+
+        ledger.reap(now = 102)
+        ledger.reap(now = 103)
+
+        assertEquals(true, ledger.lease(key.id)?.ending)
+        assertNull(ledger.lossOf(command))
+        ledger.finish(command, now = 104)
+        assertNull(ledger.lease(key.id))
+        assertEquals(listOf("granted", "exec: sleep 50", "ending: owner_dead", "exec_ended: exit 0", "owner_dead"), ledger.events())
+    }
+
+    @Test
     fun `the event log hides the secrets of leases and tickets`() = withLedger { ledger ->
         val key = ledger.newLease()
         val command = ledger.run(key, line = "sh -c 'dawr renew $key' ${"x".repeat(1_000)}")

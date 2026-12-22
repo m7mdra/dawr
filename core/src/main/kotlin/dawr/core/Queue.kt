@@ -48,9 +48,9 @@ internal fun enqueue(db: Connection, request: ClaimRequest, now: Long): ClaimRes
     return ClaimResult.Queued(HolderKey(id, secret), waitingTickets(db).indexOfFirst { it.id == id } + 1)
 }
 
-/** Collects the lease of a ticket whose turn has come. Otherwise notes that the process [pid] waits for it. */
-fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long): Turn = asTicketHolder(ticket, now) { db, offer ->
-    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now))
+/** Collects the lease of a ticket whose turn has come, bound to [boundPid]. Otherwise notes that the process [pid] waits for it. */
+fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long, boundPid: Long? = null): Turn = asTicketHolder(ticket, now) { db, offer ->
+    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now, boundPid))
     db.execute(
         """
         UPDATE tickets SET waiter_pid = ?, waiter_seen = ?
@@ -62,8 +62,8 @@ fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long): Turn = asTicketHold
 }
 
 /** Notes that nobody waits for the ticket any more. Its turn can still have come at the last moment. */
-fun Ledger.stopWaiting(ticket: HolderKey, now: Long): Turn = asTicketHolder(ticket, now) { db, offer ->
-    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now))
+fun Ledger.stopWaiting(ticket: HolderKey, now: Long, boundPid: Long? = null): Turn = asTicketHolder(ticket, now) { db, offer ->
+    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now, boundPid))
     db.execute("UPDATE tickets SET waiter_pid = NULL, waiter_seen = ? WHERE id = ?", now, ticket.id)
     waiting(db, ticket.id, now)
 }
@@ -88,9 +88,12 @@ internal fun cancel(db: Connection, ticket: Ticket, reason: String, now: Long) {
 private const val SEEN_EVERY_SECS = 5L
 private const val LOST_AFTER_SECS = 30L
 
-private fun collect(db: Connection, offer: Lease, ticketId: Long, now: Long): ClaimResult.Granted {
+private fun collect(db: Connection, offer: Lease, ticketId: Long, now: Long, boundPid: Long?): ClaimResult.Granted {
     val secret = HolderKey.newSecret()
-    db.execute("UPDATE leases SET token_hash = ?, confirmed_at = ?, last_activity = ? WHERE id = ?", HolderKey.hash(secret), now, now, offer.id)
+    db.execute(
+        "UPDATE leases SET token_hash = ?, confirmed_at = ?, last_activity = ?, bound_pid = ? WHERE id = ?",
+        HolderKey.hash(secret), now, now, boundPid, offer.id,
+    )
     db.record(Event(now, "collected", offer.deviceId, offer.id, ticketId, offer.owner))
     return ClaimResult.Granted(HolderKey(offer.id, secret), devices(db).first { it.id == offer.deviceId }, checkNotNull(offer.idleSecs))
 }
