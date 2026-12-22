@@ -13,6 +13,8 @@ private const val BY_PERSON = "by a person in the app"
 /** Gives a free device to a [person], until they release it or for [lengthSecs]. The queue goes first, as it does for agents. */
 fun Ledger.claimAsPerson(deviceId: String, person: String, purpose: String?, lengthSecs: Long?, answered: Set<String>, now: Long): Lease {
     reap(now)
+    // A refusal takes back what happens in the transaction below.
+    grantQueue(answered, now)
     return write { db ->
         grantQueue(db, answered, now)
         val device = device(db, deviceId)

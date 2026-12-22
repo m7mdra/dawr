@@ -91,6 +91,7 @@ class PeopleTest {
         ledger.release(key, 100)
 
         assertEquals("next holds one.", refusal { ledger.take() })
+        assertEquals("next", ledger.lease()?.owner)
 
         ledger.cancel(ticket, 100)
         assertEquals("one did not answer the last look.", refusal { ledger.take(answered = emptySet()) })
@@ -98,6 +99,46 @@ class PeopleTest {
         assertEquals("one is offline.", refusal { ledger.take() })
         assertEquals("There is no device android:two.", refusal { ledger.claimAsPerson("android:two", "Sam", null, null, ledger.all(), 100) })
         assertEquals(null, ledger.lease())
+    }
+
+    @Test
+    fun `an agent reads why a person ended a lease that it had not collected yet`() {
+        val actions = listOf<Pair<String, (Ledger, Long) -> Unit>>(
+            "released, by a person in the app" to { ledger, id -> ledger.releaseAsPerson(id, 100) },
+            "revoked, I need it" to { ledger, id -> ledger.revoke(id, "I need it", 100) },
+            "revoked" to { ledger, id -> ledger.revoke(id, null, 100) },
+            "taken_over, a demo" to { ledger, id -> ledger.takeOver(id, "Sam", "a demo", ledger.all(), 100) },
+        )
+        withLedger { ledger ->
+            ledger.phone()
+            actions.forEach { (reason, act) ->
+                val key = ledger.hold()
+                val ticket = ledger.join("next")
+                ledger.release(key, 100)
+                ledger.grantQueue(ledger.all(), 100)
+                val lease = ledger.lease()!!.id
+
+                act(ledger, lease)
+
+                val expected = "Ticket ${ticket.id} got lease $lease, but that ended before anyone collected it: $reason."
+                listOf({ ledger.checkIn(ticket, 1, 100) }, { ledger.stopWaiting(ticket, 100) }, { ledger.cancel(ticket, 100) })
+                    .forEach { assertEquals(expected, assertFailsWith<UnknownTicketException> { it() }.message) }
+            }
+        }
+    }
+
+    @Test
+    fun `a person gets the device they asked for, not one whose name differs only in case`() = withLedger { ledger ->
+        ledger.phone("Mac")
+        ledger.phone("mac")
+        val lease = assertIs<ClaimResult.Granted>(ledger.claim(ClaimRequest(Want(device = "android:mac"), "agent", null, 1_800), ledger.all(), 100)).key.id
+        assertEquals("android:mac", ledger.lease()?.deviceId)
+
+        ledger.takeOver(lease, "Sam", null, ledger.all(), 100)
+
+        assertEquals("android:mac" to "Sam", ledger.lease()?.let { it.deviceId to it.owner })
+        ledger.queueAsPerson("android:mac", "Sam", null, ledger.all(), 100)
+        assertEquals(1, ledger.status().queue.size)
     }
 
     @Test

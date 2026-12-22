@@ -118,10 +118,17 @@ private fun <T> Ledger.asTicketHolder(key: HolderKey, now: Long, block: (Connect
 }
 
 private fun offer(db: Connection, ticketId: Long, leaseId: Long): Lease {
-    val collected = db.query("SELECT confirmed_at FROM leases WHERE id = ?", leaseId) { it.longOrNull("confirmed_at") }.single() != null
-    if (collected) throw UnknownTicketException("Ticket $ticketId was already used for lease $leaseId.")
-    return activeLeases(db).firstOrNull { it.id == leaseId }
-        ?: throw UnknownTicketException("Ticket $ticketId got lease $leaseId, but nobody collected it within ${GRACE_SECS}s.")
+    activeLeases(db).firstOrNull { it.id == leaseId && !it.confirmed }?.let { return it }
+    val (collected, reason, message) = db.query("SELECT confirmed_at, end_reason, end_message FROM leases WHERE id = ?", leaseId) {
+        Triple(it.longOrNull("confirmed_at") != null, it.getString("end_reason"), it.getString("end_message"))
+    }.single()
+    throw UnknownTicketException(
+        when {
+            collected -> "Ticket $ticketId was already used for lease $leaseId."
+            reason == "unclaimed" -> "Ticket $ticketId got lease $leaseId, but nobody collected it within ${GRACE_SECS}s."
+            else -> "Ticket $ticketId got lease $leaseId, but that ended before anyone collected it: ${ending(reason, message)}."
+        },
+    )
 }
 
 private fun cancelReason(db: Connection, id: Long) =
