@@ -1,0 +1,19 @@
+#!/bin/sh
+# Starts dawr on the runtime of the app. A link can point here.
+self=$0
+while [ -L "$self" ]; do
+    target=$(/usr/bin/readlink "$self")
+    case $target in
+        /*) self=$target ;;
+        *) self=${self%/*}/$target ;;
+    esac
+done
+case $self in */*) ;; *) self=./$self ;; esac
+cli=$(cd "${self%/*}/.." && pwd -P) || exit 1
+
+# The JVM would print warnings about its cache on stdout, so its log is off.
+exec "$cli/../bin/java" -Xlog:disable "-XX:AOTCache=$cli/lib/dawr.aot" \
+    -XX:+UseSerialGC -XX:TieredStopAtLevel=1 --enable-native-access=ALL-UNNAMED \
+    -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+    "-Dorg.sqlite.lib.path=$cli/lib" -Dorg.sqlite.lib.name=@SQLITE@ \
+    -cp "@CLASSPATH@" dawr.cli.MainKt "$@"

@@ -20,7 +20,7 @@ cli/build/install/dawr/bin/dawr status
 cli/build/install/dawr/bin/dawr status --json
 ```
 
-`./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle, in `app/build/compose/binaries/main/app`. It is not signed.
+`./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle and without Java on the machine, in `app/build/compose/binaries/main/app`. It is not signed with a certificate.
 
 ## Commands
 
@@ -156,7 +156,7 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 - It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
 - It checks shell commands only. A tool of an MCP server that drives a device passes.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
-- `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so copy the `dawr` folder to a place that stays, and run `hook-config` from there.
+- `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so use the command of an installed app, or copy the `dawr` folder to a place that stays.
 - When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
 
 ## The app
@@ -178,6 +178,12 @@ These actions exist only in the app. An agent has no command for them.
 | Front, Cancel | Moves a ticket to the front of the queue, or removes it |
 
 A command that runs longer than 2 hours is marked on its card. An installed app can open at login, under Options.
+
+### The command in the app
+
+The app holds its own `dawr`. "Install the dawr command" under Options links it into `/usr/local/bin` or `/opt/homebrew/bin`, and on Linux into `/usr/local/bin` or `~/.local/bin`. When you may not write to any of them, the command that does it with `sudo` goes to your clipboard. Do it again after you have moved the app, and print the settings of the guard again with `dawr hook-config`.
+
+Move the app out of the disk image first. On Windows the app does not hold the command yet.
 
 ## Devices
 

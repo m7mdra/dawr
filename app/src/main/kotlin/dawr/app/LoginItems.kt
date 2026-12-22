@@ -20,14 +20,14 @@ class FileLoginItem(private val file: Path, private val text: String) : LoginIte
     }
 }
 
-/** Null when this process is not an installed [app], because then there is nothing to start. */
+/** Null when this process is not an installed [app], or one that goes away, because then there is nothing to start. */
 fun loginItem(
     app: String? = System.getProperty("jpackage.app-path"),
     system: String = System.getProperty("os.name"),
     env: Map<String, String> = System.getenv(),
     userHome: Path = Path(System.getProperty("user.home")),
 ): LoginItem? = when {
-    app == null -> null
+    app == null || goesAway(app) -> null
     system.startsWith("Mac") -> FileLoginItem(userHome.resolve("Library/LaunchAgents/$APP_ID.plist"), launchAgent(app))
     system.startsWith("Windows") -> env["APPDATA"]?.let {
         FileLoginItem(Path(it).resolve("Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd"), "@chcp 65001 >nul\r\n@start \"\" \"${app.replace("%", "%%")}\" $BACKGROUND\r\n")
