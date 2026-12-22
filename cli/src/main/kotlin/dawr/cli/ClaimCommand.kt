@@ -1,0 +1,108 @@
+package dawr.cli
+
+import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.parameters.options.convert
+import com.github.ajalt.clikt.parameters.options.flag
+import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.validate
+import com.github.ajalt.clikt.parameters.types.choice
+import com.github.ajalt.clikt.parameters.types.int
+import dawr.core.ClaimRequest
+import dawr.core.ClaimResult
+import dawr.core.Device
+import dawr.core.DeviceKind
+import dawr.core.DeviceProvider
+import dawr.core.DeviceState
+import dawr.core.ExitCode
+import dawr.core.Ledger
+import dawr.core.ListedDevice
+import dawr.core.Want
+import dawr.core.WantedKind
+import dawr.core.claim
+import dawr.core.refreshDevices
+import java.time.Clock
+
+internal class ClaimCommand(
+    private val openLedger: () -> Ledger,
+    private val providers: List<DeviceProvider>,
+    private val env: Map<String, String>,
+    private val clock: Clock,
+    private val out: (String) -> Unit,
+    private val err: (String) -> Unit,
+) : CliktCommand(name = "claim") {
+    private val platform by option("--platform", help = "Platform").choice(*DeviceKind.entries.map { it.platform }.distinct().toTypedArray())
+    private val kind by option("--kind", help = "Kind of device").choice(WantedKind.entries.associateBy { it.id })
+    private val device by option("--device", help = "Part of an id or name").validate { require(it.isNotBlank()) { "must not be blank" } }
+    private val minOs by option("--min-os", help = "API level on Android, major version on iOS").int()
+    private val owner by option("--owner", help = "Label to show. Default: DAWR_OWNER, then the user name")
+    private val purpose by option("--purpose", help = "What the device is for")
+    private val idle by option("--idle", help = "End the lease after this time without activity, such as 90s, 30m or 2h")
+        .convert { parseDuration(it) ?: fail("use a time such as 90s, 30m or 2h") }
+    private val json by option("--json", help = "Print JSON").flag()
+
+    override fun help(context: Context) = "Takes a free device. Give it back with `dawr release`."
+
+    override fun run() {
+        val request = ClaimRequest(Want(platform, kind, device, minOs), ownerLabel(), purpose, idle ?: defaultIdle())
+        val result = openLedger().use { ledger ->
+            val refresh = ledger.refreshDevices(providers, clock)
+            refresh.warnings.forEach { err("dawr: $it") }
+            ledger.claim(request, refresh.answered, now())
+        }
+        when (result) {
+            is ClaimResult.Granted -> out(if (json) result.toJson() else granted(result))
+            is ClaimResult.Busy -> throw CliktError(busy(result.held), statusCode = ExitCode.BUSY.code)
+            is ClaimResult.NoMatch -> throw CliktError(noMatch(result.unusable), statusCode = ExitCode.NO_MATCH.code)
+        }
+    }
+
+    private fun now() = clock.instant().epochSecond
+
+    private fun ownerLabel() = listOf(owner, env["DAWR_OWNER"], System.getProperty("user.name")).firstOrNull { !it.isNullOrBlank() } ?: "unknown"
+
+    private fun defaultIdle(): Long {
+        val text = env["DAWR_IDLE_SECS"] ?: return DEFAULT_IDLE_SECS
+        return parseDuration("${text}s") ?: throw UsageError("DAWR_IDLE_SECS must be a number of seconds, not \"$text\".")
+    }
+
+    private fun granted(result: ClaimResult.Granted): String {
+        val device = result.device
+        val details = listOfNotNull(device.nativeId, device.os, device.state.id.takeIf { device.state == DeviceState.SHUTDOWN }).joinToString(", ")
+        return """
+            lease: ${result.key}
+            device: ${device.id} ($details)
+            idle timeout: ${exactDuration(result.idleSecs)}
+            release: dawr release ${result.key}
+        """.trimIndent()
+    }
+
+    private fun busy(held: List<ListedDevice>) = lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) })
+
+    private fun heldBy(held: ListedDevice): String {
+        val lease = checkNotNull(held.lease)
+        val expiry = lease.idleSecs?.let { ", idle expiry in ${duration(lease.lastActivity + it - now())}" }.orEmpty()
+        return "held by ${lease.owner} for ${duration(now() - lease.grantedAt)}$expiry"
+    }
+
+    private fun noMatch(unusable: List<Device>): String = when {
+        unusable.isNotEmpty() -> lines(
+            "no match: these devices match, but cannot be used now.",
+            unusable.map { it.id to if (it.state in setOf(DeviceState.ONLINE, DeviceState.SHUTDOWN)) "did not answer" else it.state.id },
+        )
+        platform != null && !hasSource(platform!!) -> "no match: this machine has no tool that finds $platform devices."
+        else -> "no match: no device fits the filters. Run `dawr list` to see the devices."
+    }
+
+    private fun lines(title: String, rows: List<Pair<String, String>>) =
+        (listOf(title) + rows.map { (id, text) -> "  $id  $text".replace(Regex("\\p{Cntrl}+"), " ") }).joinToString("\n")
+
+    private fun hasSource(platform: String) = DeviceKind.entries.any { it.platform == platform && it.addedByHand } ||
+        providers.any { source -> source.kinds.any { it.platform == platform } && runCatching { source.isAvailable() }.getOrDefault(true) }
+
+    private companion object {
+        const val DEFAULT_IDLE_SECS = 1_800L
+    }
+}

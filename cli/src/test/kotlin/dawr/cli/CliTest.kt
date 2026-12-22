@@ -33,11 +33,20 @@ class CliTest {
     private val tablet = FoundDevice("android:avd:Tablet", DeviceKind.ANDROID_EMU, "Tablet", "Tablet", null, null, DeviceState.SHUTDOWN)
     private var found = { Discovery(emptyList()) }
 
+    private var now = 10_000L
+    private var env = mapOf("DAWR_OWNER" to "login-tests")
+
+    private fun claimed(vararg args: String): String {
+        val run = dawr("claim", *args)
+        assertEquals(0, run.code, run.err)
+        return run.out.lines().first().removePrefix("lease: ")
+    }
+
     private fun dawr(vararg args: String): Run {
         val out = StringBuilder()
         val err = StringBuilder()
-        val clock = Clock.fixed(Instant.ofEpochSecond(10_000), ZoneOffset.UTC)
-        val code = Cli(mapOf("DAWR_HOME" to home.toString()), clock, out::appendLine, err::appendLine, listOf(Fake { found() })).run(args.toList())
+        val clock = Clock.fixed(Instant.ofEpochSecond(now), ZoneOffset.UTC)
+        val code = Cli(mapOf("DAWR_HOME" to home.toString()) + env, clock, out::appendLine, err::appendLine, listOf(Fake { found() })).run(args.toList())
         return Run(code, out.toString(), err.toString())
     }
 
@@ -263,5 +272,155 @@ class CliTest {
         refused("missing argument <id>", "--kind", "desktop", "--name", "Mac")
         refused("must not be blank", "this-mac", "--kind", "desktop", "--name", " ")
         refused("must not be blank", " ", "--kind", "desktop", "--name", "Mac")
+    }
+
+    @Test
+    fun `claim prints the lease, the device and how to give it back`() {
+        found = { Discovery(listOf(pixel, tablet)) }
+
+        val run = dawr("claim", "--platform", "android", "--purpose", "login")
+
+        val key = run.out.lines().first().removePrefix("lease: ")
+        assertContains(key, Regex("^1-[a-z0-9]{8}$"))
+        val expected = """
+            lease: $key
+            device: android:avd:Pixel_7 (emulator-5554, Android 14)
+            idle timeout: 30m
+            release: dawr release $key
+
+        """.trimIndent()
+        assertEquals(Run(0, expected, ""), run)
+        assertContains(dawr("claim").out, "device: android:avd:Tablet (Tablet, shutdown)")
+    }
+
+    @Test
+    fun `claim, renew and release as JSON`() {
+        found = { Discovery(listOf(pixel)) }
+
+        val claim = dawr("claim", "--json", "--purpose", "login", "--idle", "90s").out
+        val key = Regex("1-[a-z0-9]{8}").find(claim)!!.value
+        now += 10
+
+        assertEquals("""{"lease":"$key","device":{"id":"android:avd:Pixel_7","kind":"android_emu","native_id":"emulator-5554","name":"Pixel_7","os":"Android 14","state":"online"},"idle_secs":90}""" + "\n", claim)
+        assertEquals("""{"id":1,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":10000,"last_activity":10010,"idle_secs":90,"ending":false}""" + "\n", dawr("renew", key, "--json").out)
+        assertEquals("""{"id":1,"device_id":"android:avd:Pixel_7","end_reason":"released"}""" + "\n", dawr("release", key, "--json").out)
+    }
+
+    @Test
+    fun `renew and release say what they did`() {
+        found = { Discovery(listOf(pixel)) }
+        val key = claimed("--idle", "2h")
+
+        assertEquals(Run(0, "Renewed lease 1. It expires after 2h without activity.\n", ""), dawr("renew", key))
+        assertEquals(Run(0, "Released lease 1. android:avd:Pixel_7 is free.\n", ""), dawr("release", key))
+    }
+
+    @Test
+    fun `a busy claim exits 3 and names the holder on stderr`() {
+        found = { Discovery(listOf(pixel)) }
+        claimed()
+        now += 720
+
+        val expected = """
+            busy: no free device matches.
+              android:avd:Pixel_7  held by login-tests for 12m, idle expiry in 18m
+
+        """.trimIndent()
+        assertEquals(Run(3, "", expected), dawr("claim"))
+        assertEquals(Run(3, "", expected), dawr("claim", "--json"))
+    }
+
+    @Test
+    fun `a claim without a match exits 4 and says why`() {
+        val offline = pixel.copy(id = "android:avd:Old", name = "Old", nativeId = "emulator-5556", state = DeviceState.OFFLINE)
+        found = { Discovery(listOf(offline)) }
+
+        assertEquals(Run(4, "", "no match: these devices match, but cannot be used now.\n  android:avd:Old  offline\n"), dawr("claim"))
+        assertEquals(Run(4, "", "no match: no device fits the filters. Run `dawr list` to see the devices.\n"), dawr("claim", "--min-os", "99"))
+        assertEquals(Run(4, "", "no match: this machine has no tool that finds ios devices.\n"), dawr("claim", "--platform", "ios"))
+    }
+
+    @Test
+    fun `a device that only an older look found cannot be claimed, whatever the clock says`() {
+        listOf(0L, 10L, -3_600L).forEach { shift ->
+            found = { Discovery(listOf(pixel)) }
+            dawr("list")
+            now += shift
+            found = { error("cannot connect") }
+
+            val run = dawr("claim")
+
+            assertEquals(4, run.code, "clock moved by $shift")
+            assertEquals("dawr: adb: cannot connect\nno match: these devices match, but cannot be used now.\n  android:avd:Pixel_7  did not answer\n", run.err)
+        }
+    }
+
+    @Test
+    fun `renew and release need the suffix`() {
+        found = { Discovery(listOf(pixel)) }
+        val key = claimed()
+
+        listOf("renew", "release").forEach { command ->
+            assertEquals(Run(8, "", "Not the holder of lease 1: the suffix is missing.\n"), dawr(command, "1"))
+            assertEquals(Run(8, "", "Not the holder of lease 1: the suffix is wrong.\n"), dawr(command, "1-wrong234"))
+            assertEquals(Run(7, "", "There is no lease 99.\n"), dawr(command, "99-wrong234"))
+            assertEquals(64, dawr(command, "nonsense").code)
+            assertEquals(64, dawr(command).code)
+        }
+        assertEquals(0, dawr("release", key).code)
+        assertEquals(Run(7, "", "Lease 1 has ended: released.\n"), dawr("release", key))
+    }
+
+    @Test
+    fun `every command ends idle leases first`() {
+        listOf(listOf("status"), listOf("list"), listOf("add", "this-mac", "--kind", "desktop", "--name", "Mac")).forEach { command ->
+            found = { Discovery(listOf(pixel)) }
+            claimed("--idle", "60s", "--device", "Pixel_7")
+            now += 60
+            assertEquals(0, dawr(*command.toTypedArray()).code)
+            sql("UPDATE leases SET purpose = 'open' WHERE ended_at IS NULL")
+            assertFalse("open" in dawr("status").out, "$command")
+        }
+        assertContains(dawr("status").out, "idle_expired")
+    }
+
+    @Test
+    fun `the secret is in no other output and in no file`() {
+        found = { Discovery(listOf(pixel)) }
+        val secret = claimed("--purpose", "login").substringAfter('-')
+
+        listOf(listOf("list"), listOf("list", "--json"), listOf("status"), listOf("status", "--json"), listOf("claim"), listOf("renew", "1"), listOf("renew", "1-$secret")).forEach {
+            val run = dawr(*it.toTypedArray())
+            assertFalse(secret in run.out + run.err, "$it")
+        }
+        home.toFile().walk().filter { it.isFile }.forEach { assertFalse(secret in it.readText(Charsets.ISO_8859_1), it.name) }
+    }
+
+    @Test
+    fun `the owner and the idle timeout have defaults from the environment`() {
+        found = { Discovery(listOf(pixel, tablet)) }
+        env = mapOf("DAWR_OWNER" to "api-fuzz", "DAWR_IDLE_SECS" to "5")
+        assertContains(dawr("claim").out, "idle timeout: 5s")
+        env = mapOf("DAWR_OWNER" to " ")
+        dawr("claim", "--owner", " ")
+
+        assertEquals(listOf("api-fuzz", System.getProperty("user.name")), Regex("\"owner\":\"([^\"]*)\",\"owner_kind").findAll(dawr("status", "--json").out).map { it.groupValues[1] }.toList())
+
+        env = mapOf("DAWR_IDLE_SECS" to "soon")
+        val run = dawr("claim")
+        assertEquals(64, run.code)
+        assertContains(run.err, "DAWR_IDLE_SECS")
+    }
+
+    @Test
+    fun `claim refuses filters that make no sense`() {
+        listOf(
+            listOf("--platform", "windows"), listOf("--kind", "toaster"), listOf("--min-os", "x"), listOf("--device", " "),
+            listOf("--idle", "0s"), listOf("--idle", "30"), listOf("--idle", "-5m"), listOf("--idle", "99999999999999999999h"), listOf("--idle", "9999999999999999h"),
+        ).forEach { args ->
+            val run = dawr("claim", *args.toTypedArray())
+            assertEquals(64, run.code, "$args")
+            assertContains(run.err, args.first())
+        }
     }
 }

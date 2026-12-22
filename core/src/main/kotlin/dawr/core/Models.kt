@@ -49,8 +49,12 @@ data class FoundDevice(
     val state: DeviceState,
 )
 
-/** What one source found. With a warning the list is partial, so a missing device may still be there. */
-data class Discovery(val devices: List<FoundDevice>, val warnings: List<String> = emptyList())
+/** What one source found. [unanswered] holds the addresses that did not say which device they are. */
+data class Discovery(
+    val devices: List<FoundDevice>,
+    val warnings: List<String> = emptyList(),
+    val unanswered: Set<String> = emptySet(),
+)
 
 data class ListedDevice(val device: Device, val lease: Lease?)
 
