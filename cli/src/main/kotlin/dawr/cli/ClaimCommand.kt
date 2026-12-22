@@ -17,8 +17,10 @@ import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.ExitCode
+import dawr.core.GRACE_SECS
 import dawr.core.Ledger
 import dawr.core.ListedDevice
+import dawr.core.Turn
 import dawr.core.Want
 import dawr.core.WantedKind
 import dawr.core.claim
@@ -28,6 +30,7 @@ import java.time.Clock
 internal class ClaimCommand(
     private val openLedger: () -> Ledger,
     private val providers: List<DeviceProvider>,
+    private val waiter: Waiter,
     private val env: Map<String, String>,
     private val clock: Clock,
     private val out: (String) -> Unit,
@@ -41,22 +44,32 @@ internal class ClaimCommand(
     private val purpose by option("--purpose", help = "What the device is for")
     private val idle by option("--idle", help = "End the lease after this time without activity, such as 90s, 30m or 2h")
         .convert { parseDuration(it) ?: fail("use a time such as 90s, 30m or 2h") }
+    private val wait by option("--wait", help = "When every match is held, join the queue and wait for a device").flag()
+    private val queue by option("--queue", help = "When every match is held, join the queue and print a ticket for `dawr wait`").flag()
     private val json by option("--json", help = "Print JSON").flag()
 
     override fun help(context: Context) = "Takes a free device. Give it back with `dawr release`."
 
     override fun run() {
         val request = ClaimRequest(Want(platform, kind, device, minOs), ownerLabel(), purpose, idle ?: defaultIdle())
+        if (wait && queue) throw UsageError("Use --wait or --queue, not both.")
         val result = openLedger().use { ledger ->
             val refresh = ledger.refreshDevices(providers, clock)
             refresh.warnings.forEach { err("dawr: $it") }
-            ledger.claim(request, refresh.answered, now())
+            val result = ledger.claim(request, refresh.answered, now(), queue = wait || queue)
+            if (wait && result is ClaimResult.Queued) waitFor(ledger, result) else result
         }
         when (result) {
-            is ClaimResult.Granted -> out(if (json) result.toJson() else granted(result))
+            is ClaimResult.Granted -> out(if (json) result.toJson() else result.toText())
+            is ClaimResult.Queued -> out(if (json) result.toJson() else queued(result))
             is ClaimResult.Busy -> throw CliktError(busy(result.held), statusCode = ExitCode.BUSY.code)
             is ClaimResult.NoMatch -> throw CliktError(noMatch(result.unusable), statusCode = ExitCode.NO_MATCH.code)
         }
+    }
+
+    private fun waitFor(ledger: Ledger, queued: ClaimResult.Queued): ClaimResult.Granted {
+        err("dawr: waiting with ticket ${queued.ticket} at position ${queued.position}")
+        return (asHolder { waiter.wait(ledger, queued.ticket) } as Turn.Granted).lease
     }
 
     private fun now() = clock.instant().epochSecond
@@ -68,21 +81,23 @@ internal class ClaimCommand(
         return parseDuration("${text}s") ?: throw UsageError("DAWR_IDLE_SECS must be a number of seconds, not \"$text\".")
     }
 
-    private fun granted(result: ClaimResult.Granted): String {
-        val device = result.device
-        val details = listOfNotNull(device.nativeId, device.os, device.state.id.takeIf { device.state == DeviceState.SHUTDOWN }).joinToString(", ")
-        return """
-            lease: ${result.key}
-            device: ${device.id} ($details)
-            idle timeout: ${exactDuration(result.idleSecs)}
-            release: dawr release ${result.key}
-        """.trimIndent()
-    }
+    private fun queued(result: ClaimResult.Queued) = """
+        ticket: ${result.ticket}
+        position: ${result.position}
+        wait: dawr wait --ticket ${result.ticket}
+        cancel: dawr cancel ${result.ticket}
+        expires: after ${exactDuration(GRACE_SECS)} without a running `dawr wait`
+    """.trimIndent()
 
-    private fun busy(held: List<ListedDevice>) = lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) })
+    private fun busy(held: List<ListedDevice>) = listOf(
+        lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) }),
+        "queue: run `dawr claim --wait`, or `dawr claim --queue` and then",
+        "       `dawr wait --ticket N` as a background command",
+    ).joinToString("\n")
 
     private fun heldBy(held: ListedDevice): String {
         val lease = checkNotNull(held.lease)
+        if (!lease.confirmed) return "granted to ${lease.owner} ${duration(now() - lease.grantedAt)} ago, not collected yet"
         val expiry = lease.idleSecs?.let { ", idle expiry in ${duration(lease.lastActivity + it - now())}" }.orEmpty()
         return "held by ${lease.owner} for ${duration(now() - lease.grantedAt)}$expiry"
     }

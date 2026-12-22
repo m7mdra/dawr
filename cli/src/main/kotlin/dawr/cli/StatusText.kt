@@ -17,7 +17,8 @@ internal class StatusText(private val clock: Clock) {
                 listOf("ID", "DEVICE", "OWNER", "PURPOSE", "HELD", "IDLE"),
                 status.leases.map {
                     val idle = duration(now - it.lastActivity) + it.idleSecs?.let { limit -> " of ${duration(limit)}" }.orEmpty()
-                    listOf(it.id, it.deviceId, it.owner, it.purpose, duration(now - it.grantedAt), if (it.ending) "ending" else idle)
+                    val state = if (!it.confirmed) "not collected" else if (it.ending) "ending" else idle
+                    listOf(it.id, it.deviceId, it.owner, it.purpose, duration(now - it.grantedAt), state)
                 },
             ),
             section(

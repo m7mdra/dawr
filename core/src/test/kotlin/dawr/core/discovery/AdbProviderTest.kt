@@ -251,4 +251,20 @@ class AdbProviderTest {
             assertEquals(listOf("android:avd:Pixel_7" to SHUTDOWN), avds(it).devices.map { device -> device.id to device.state })
         }
     }
+
+    @Test
+    fun `an online device that does not report its hardware is never taken for a phone`() {
+        val found = discover(
+            "adb devices -l" to header + "127.0.0.1:5555 device transport_id:1\nemulator-5554 device transport_id:2\nPHONE0001 device usb:1-1 transport_id:3\n",
+            "adb -s emulator-5554 emu avd name" to "Pixel_7\nOK\n",
+            properties("emulator-5554") to values("sdk", 16, 36, "EMULATOR36X", "ranchu", "Pixel_7"),
+            properties("127.0.0.1:5555") to values("sdk", 16, 36, "EMULATOR36X", hardware = ""),
+            properties("PHONE0001") to values("P", 14, 34, "PHONE0001", hardware = ""),
+            "emulator -list-avds" to "",
+        )
+
+        assertEquals(listOf("android:avd:Pixel_7"), found.devices.map { it.id })
+        assertEquals(setOf("127.0.0.1:5555", "PHONE0001"), found.unanswered)
+        assertEquals(listOf("cannot identify the phone at PHONE0001", "cannot identify the phone at 127.0.0.1:5555"), found.warnings.sortedDescending())
+    }
 }

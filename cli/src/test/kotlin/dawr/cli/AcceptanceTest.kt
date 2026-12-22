@@ -51,7 +51,18 @@ class AcceptanceTest {
         return Running(process, output)
     }
 
+    private fun sql(statement: String) = DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
+        db.createStatement().use { it.execute(statement) }
+    }
+
     private class Running(private val process: Process, private val output: Path) {
+        val running get() = process.isAlive
+
+        /** The launcher replaces itself with Java, so this stops `dawr` itself. */
+        fun kill() {
+            process.destroyForcibly().waitFor()
+        }
+
         fun finish(): Pair<Int, String> {
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -88,11 +99,7 @@ class AcceptanceTest {
     @Test
     fun `names keep their characters in a plain C locale`() {
         start("status").finish()
-        DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
-            db.createStatement().use {
-                it.execute("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('ios:1', 'ios_real', '1', 'Sam\u2019s iPhone', 'online', 1)")
-            }
-        }
+        sql("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('ios:1', 'ios_real', '1', 'Sam\u2019s iPhone', 'online', 1)")
 
         val (code, output) = start("status", "--json", env = mapOf("LC_ALL" to "C")).finish()
 
@@ -210,11 +217,68 @@ class AcceptanceTest {
         assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
         onePhone()
 
-        assertEquals(0, start("claim", env = mapOf("DAWR_IDLE_SECS" to "2")).finish().first)
+        assertEquals(0, start("claim", env = mapOf("DAWR_IDLE_SECS" to "600")).finish().first)
         assertEquals(3, start("claim").finish().first)
-        Thread.sleep(2_100)
+        sql("UPDATE leases SET last_activity = last_activity - 600")
 
         assertEquals(0, start("claim").finish().first)
         assertContains(start("status").finish().second, "idle_expired")
+    }
+
+    @Test
+    fun `queued claims get one device in order`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        var held = value("lease", start("claim").finish())
+        val waits = List(3) { value("ticket", start("claim", "--queue", "--owner", "agent$it").finish()) }.map { start("wait", "--ticket", it) }
+
+        waits.forEachIndexed { index, wait ->
+            assertEquals(0, start("release", held).finish().first)
+            held = value("lease", wait.finish())
+            assertEquals(waits.size - index - 1, waits.count { it.running })
+        }
+    }
+
+    @Test
+    fun `claims that wait at once share one device without a clash`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+
+        val waiting = List(4) { start("claim", "--wait") }.toMutableList()
+        while (waiting.isNotEmpty()) {
+            val done = waiting.waitForOne()
+            assertEquals(waiting.size - 1, waiting.count { it.running })
+            waiting -= done
+            assertEquals(0, start("release", value("lease", done.finish())).finish().first)
+        }
+    }
+
+    @Test
+    fun `a killed wait loses its ticket after two minutes`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        start("claim").finish()
+        val ticket = value("ticket", start("claim", "--queue").finish())
+        val wait = start("wait", "--ticket", ticket)
+        Thread.sleep(2_000)
+        wait.kill()
+
+        sql("UPDATE tickets SET waiter_seen = waiter_seen - 100")
+        assertContains(start("status").finish().second, Regex("Queue\n +ID"))
+        sql("UPDATE tickets SET waiter_seen = waiter_seen - 30")
+
+        assertContains(start("status").finish().second, "Queue\n  none")
+        assertEquals(7, start("wait", "--ticket", ticket).finish().first)
+    }
+
+    private fun value(name: String, run: Pair<Int, String>): String {
+        assertEquals(0, run.first, run.second)
+        return run.second.lines().first { it.startsWith("$name: ") }.removePrefix("$name: ")
+    }
+
+    private fun List<Running>.waitForOne(): Running {
+        val deadline = System.nanoTime() + 30_000_000_000
+        while (System.nanoTime() < deadline) firstOrNull { !it.running }?.let { return it } ?: Thread.sleep(50)
+        fail("no claim got the device")
     }
 }

@@ -23,6 +23,7 @@ subprojects {
         tasks.withType<Test>().configureEach {
             useJUnitPlatform()
             jvmArgs("--enable-native-access=ALL-UNNAMED")
+            systemProperty("junit.jupiter.execution.timeout.default", "60 s")
         }
     }
 }

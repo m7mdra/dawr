@@ -3,7 +3,9 @@ package dawr.core
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
@@ -14,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class RefreshTest {
@@ -23,15 +26,15 @@ class RefreshTest {
     private val home by lazy { DawrHome(temp) }
     private val phone = FoundDevice("android:PHONE0001", DeviceKind.ANDROID_REAL, "PHONE0001", "P", "Android 14", 34, DeviceState.ONLINE)
 
-    private fun adb(answer: () -> Discovery) = object : DeviceProvider {
+    private fun adb(available: Boolean = true, answer: () -> Discovery) = object : DeviceProvider {
         override val name = "adb"
         override val kinds = setOf(DeviceKind.ANDROID_REAL)
-        override fun isAvailable() = true
+        override fun isAvailable() = available
         override fun discover() = answer()
     }
 
     private fun refresh(clock: Clock = Clock.systemUTC(), answer: () -> Discovery) =
-        Ledger.open(home).use { it.refreshDevices(listOf(adb(answer)), clock) }
+        Ledger.open(home).use { it.refreshDevices(listOf(adb(answer = answer)), clock) }
 
     private fun at(second: Long) = Clock.fixed(Instant.ofEpochSecond(second), ZoneOffset.UTC)
 
@@ -107,5 +110,92 @@ class RefreshTest {
         assertEquals(setOf(phone.id), answered { Discovery(listOf(locked)) })
         assertEquals(emptySet(), answered { Discovery(emptyList(), listOf("cannot identify"), setOf("CABLE1")) })
         assertEquals(emptySet(), answered { error("cannot connect") })
+    }
+
+    @Test
+    fun `a caller learns that it looks itself, but not when it takes the result of another`() {
+        val own = AtomicInteger()
+        val inLook = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        fun look(answer: () -> Discovery) =
+            Ledger.open(home).use { it.refreshDevices(listOf(adb(answer = answer)), Clock.systemUTC()) { own.incrementAndGet() } }
+
+        Executors.newFixedThreadPool(3).use { pool ->
+            val first = pool.submit(Callable { look { inLook.countDown(); goOn.await(5, TimeUnit.SECONDS); Discovery(listOf(phone)) } })
+            inLook.await(5, TimeUnit.SECONDS)
+            assertEquals(1, own.get())
+            val others = List(2) { pool.submit(Callable { look { Discovery(listOf(phone)) } }) }
+            Thread.sleep(300)
+            assertEquals(1, own.get())
+            goOn.countDown()
+            (others + first).forEach { it.get() }
+        }
+
+        assertEquals(2, own.get())
+    }
+
+    @Test
+    fun `a look without a tool that this command has is not shared`() {
+        val looks = AtomicInteger()
+        fun looksAfter(missing: String, available: Boolean): Int {
+            Ledger.open(home).use { ledger ->
+                temp.resolve("refresh.lock").writeText("""{"startedAtMs":150000,"answered":[],"warnings":[],"missing":[$missing]}""")
+                val times = ArrayDeque(listOf(100L, 200L, 200L))
+                val clock = object : Clock() {
+                    override fun getZone() = ZoneOffset.UTC
+                    override fun withZone(zone: ZoneId) = this
+                    override fun instant() = Instant.ofEpochSecond(times.removeFirstOrNull() ?: 200)
+                }
+                looks.set(0)
+                ledger.refreshDevices(listOf(adb(available) { looks.incrementAndGet(); Discovery(emptyList()) }), clock)
+            }
+            return looks.get()
+        }
+
+        assertEquals(0, looksAfter(missing = "", available = true))
+        assertEquals(1, looksAfter(missing = "\"adb\"", available = true))
+        assertEquals(0, looksAfter(missing = "\"adb\"", available = false))
+        assertEquals(0, looksAfter(missing = "\"simctl\"", available = true))
+    }
+
+    @Test
+    fun `a look names the tools that it lacked`() {
+        val missing = Ledger.open(home).use { it.refreshDevices(listOf(adb(available = false) { error("asked") }), at(100)).missing }
+
+        assertEquals(setOf("adb"), missing)
+        assertEquals(emptySet(), refresh(at(200)) { error("cannot connect") }.missing)
+    }
+
+    @Test
+    fun `waiting for another thread that looks has a limit`() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        Executors.newSingleThreadExecutor().use { pool ->
+            pool.submit(Callable { refresh { started.countDown(); finish.await(5, TimeUnit.SECONDS); Discovery(emptyList()) } })
+            started.await(5, TimeUnit.SECONDS)
+            Ledger.open(home).use { ledger ->
+                assertFailsWith<LookBlockedException> { ledger.refreshDevices(emptyList(), Clock.systemUTC(), Duration.ofMillis(100)) }
+            }
+            finish.countDown()
+        }
+    }
+
+    @Test
+    fun `waiting for another process that looks has a limit`() {
+        Ledger.open(home).use { ledger ->
+            val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+            val holder = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), "dawr.core.HoldLockKt", temp.resolve("refresh.lock").toString())
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+            try {
+                assertEquals("locked", holder.inputReader().readLine())
+                val start = System.nanoTime()
+                val blocked = assertFailsWith<LookBlockedException> { ledger.refreshDevices(emptyList(), Clock.systemUTC(), Duration.ofSeconds(1)) }
+                assertTrue(System.nanoTime() - start < 10_000_000_000, "the limit came too late")
+                assertEquals("Another dawr process has been looking for devices for over 1s. If it hangs, stop it and try again.", blocked.message)
+            } finally {
+                holder.destroyForcibly().waitFor()
+            }
+            ledger.refreshDevices(emptyList(), Clock.systemUTC(), Duration.ofSeconds(1))
+        }
     }
 }
