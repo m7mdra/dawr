@@ -42,11 +42,11 @@ internal fun Ticket.toCancelledJson(): String = json.encodeToString(CancelledJso
 
 internal fun Lease.toJson(): String = json.encodeToString(leaseJson(this))
 
-internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released"))
+internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released", ending))
 
 private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
 
-private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending, confirmed) }
+private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending, confirmed, running) }
 
 @Serializable
 private data class GrantedJson(val lease: String, val device: DeviceJson, val idleSecs: Long)
@@ -58,7 +58,7 @@ private data class QueuedJson(val ticket: String, val position: Int)
 private data class CancelledJson(val id: Long, val status: String)
 
 @Serializable
-private data class ReleasedJson(val id: Long, val deviceId: String, val endReason: String)
+private data class ReleasedJson(val id: Long, val deviceId: String, val endReason: String, val ending: Boolean)
 
 @Serializable
 private data class ListJson(val devices: List<ListedDeviceJson>)
@@ -104,6 +104,7 @@ private data class LeaseJson(
     val idleSecs: Long?,
     val ending: Boolean,
     val confirmed: Boolean,
+    val running: Boolean,
 )
 
 @Serializable

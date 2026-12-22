@@ -5,17 +5,21 @@ import java.sql.Connection
 /** How long a ticket stays without a running wait, and a granted lease without being collected. */
 const val GRACE_SECS = 120L
 
-/** Ends the leases and cancels the tickets that nobody uses any more. */
+/** Ends the leases and cancels the tickets that nobody uses any more, and stops the commands that nobody watches. */
 fun Ledger.reap(now: Long) {
-    if (read { unusedLeases(it, now).isEmpty() && abandonedTickets(it, now).isEmpty() }) return
+    val abandoned = read { abandonedCommands(it) }
+    if (abandoned.isEmpty() && read { unusedLeases(it, now).isEmpty() && abandonedTickets(it, now).isEmpty() }) return
+    // Stopping takes seconds, so it comes before the transaction.
+    val stopped = abandoned.mapNotNull { command -> stopAbandoned(command)?.let { command to it } }
     write { db ->
+        stopped.forEach { (command, result) -> if (markEnded(db, command, result, now)) finishEnding(db, command.leaseId, now) }
         unusedLeases(db, now).forEach { (lease, reason) -> end(db, lease, reason, now) }
         abandonedTickets(db, now).forEach { cancel(db, it, "no `dawr wait` ran for ${GRACE_SECS}s", now) }
     }
 }
 
-/** Each lease with the reason to end it. */
-private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> = activeLeases(db).mapNotNull { lease ->
+/** Each lease with the reason to end it. A lease whose command runs is in use, whatever the clock says. */
+private fun unusedLeases(db: Connection, now: Long): List<Pair<Lease, String>> = activeLeases(db).filterNot { it.running }.mapNotNull { lease ->
     when {
         !lease.confirmed -> if (now - lease.grantedAt >= GRACE_SECS) lease to "unclaimed" else null
         lease.idleSecs != null && now - lease.lastActivity >= lease.idleSecs -> lease to "idle_expired"

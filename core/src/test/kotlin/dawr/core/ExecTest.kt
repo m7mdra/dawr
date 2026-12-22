@@ -1,0 +1,250 @@
+package dawr.core
+
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Duration
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@DisabledOnOs(OS.WINDOWS)
+class ExecTest {
+    @TempDir
+    lateinit var temp: Path
+
+    private val processes = processControl()
+    private val started = mutableListOf<ProcessRef>()
+    private val me = ProcessHandle.current().pid()
+
+    private fun withLedger(block: (Ledger) -> Unit) = Ledger.open(DawrHome(temp)).use { ledger ->
+        ledger.write { it.execute("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('android:P', 'android_real', 'SERIAL', 'P', 'online', 1)") }
+        block(ledger)
+    }
+
+    private fun sleep() = processes.start(listOf("sleep", "50"), System.getenv()).also { started += it }
+
+    @AfterEach
+    fun stopAll() = started.forEach { processes.stop(it, Duration.ofSeconds(2)) }
+
+    private fun Ledger.request(idle: Long = 60, queue: Boolean = false, now: Long = 100) =
+        claim(ClaimRequest(Want(), "a", null, idle), setOf("android:P"), now, queue)
+
+    private fun Ledger.newLease(idle: Long = 60) = assertIs<ClaimResult.Granted>(request(idle)).key
+
+    private fun Ledger.run(key: HolderKey, now: Long = 100, line: String = "sleep 50") = startCommand(key, line, now) { sleep() }
+
+    private fun Ledger.finish(command: RunningCommand, now: Long) {
+        processes.stop(command.process, Duration.ofSeconds(2))
+        endCommand(command, "exit 0", now)
+    }
+
+    private fun Ledger.lease(id: Long) = status().leases.firstOrNull { it.id == id }
+
+    private fun Ledger.events() = status(100).events.reversed().map { listOfNotNull(it.type, it.detail).joinToString(": ") }
+
+    /** The command stays, as after `kill -9` on the `dawr exec` that watched it. */
+    private fun Ledger.abandon(command: RunningCommand) = write { it.execute("UPDATE execs SET exec_pid = 999999 WHERE id = ?", command.id) }
+
+    @Test
+    fun `a lease never ends as idle while its command runs, however far the clock jumps`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val command = ledger.run(key)
+
+        listOf(161L, 7_300L, 50_000_000L).forEach { ledger.reap(it) }
+        assertEquals(true, ledger.lease(key.id)?.running)
+
+        ledger.finish(command, now = 50_000_000)
+        ledger.reap(now = 50_000_059)
+        assertEquals(false, ledger.lease(key.id)?.running)
+        ledger.reap(now = 50_000_060)
+
+        assertNull(ledger.lease(key.id))
+        assertEquals(listOf("granted", "exec: sleep 50", "exec_ended: exit 0", "idle_expired"), ledger.events())
+    }
+
+    @Test
+    fun `the last of several commands starts the idle time`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val first = ledger.run(key)
+        val second = ledger.run(key, now = 110)
+
+        ledger.finish(first, now = 500)
+        ledger.reap(now = 5_000)
+        assertEquals(500, ledger.lease(key.id)?.lastActivity)
+        ledger.finish(second, now = 6_000)
+
+        ledger.reap(now = 6_059)
+        assertEquals(6_000, ledger.lease(key.id)?.lastActivity)
+        ledger.reap(now = 6_060)
+        assertNull(ledger.lease(key.id))
+    }
+
+    @Test
+    fun `a heartbeat counts as activity`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key)
+
+        ledger.beat(command, now = 130)
+
+        assertEquals(130, ledger.lease(key.id)?.lastActivity)
+        assertNull(ledger.lossOf(command))
+    }
+
+    @Test
+    fun `without the suffix nothing starts`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val start = { error("started") }
+
+        assertFailsWith<NotHolderException> { ledger.startCommand(HolderKey(key.id, "wrong234"), "x", 100, start) }
+        assertFailsWith<NotHolderException> { ledger.startCommand(HolderKey(key.id, null), "x", 100, start) }
+        assertFailsWith<UnknownLeaseException> { ledger.startCommand(HolderKey(9, "x"), "x", 100, start) }
+        ledger.release(key, now = 101)
+        assertFailsWith<UnknownLeaseException> { ledger.startCommand(key, "x", 102, start) }
+    }
+
+    @Test
+    fun `a command that cannot start leaves nothing behind`() = withLedger { ledger ->
+        val key = ledger.newLease()
+
+        assertFailsWith<CannotRunException> { ledger.startCommand(key, "x", 100) { throw CannotRunException("x", 127) } }
+
+        assertEquals(false, ledger.lease(key.id)?.running)
+        assertEquals(listOf("granted"), ledger.events())
+    }
+
+    @Test
+    fun `release lets the command finish, and holds the device until then`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key)
+        val ticket = assertIs<ClaimResult.Queued>(ledger.request(queue = true)).ticket
+
+        assertTrue(ledger.release(key, now = 110).ending)
+
+        assertEquals(true, ledger.lease(key.id)?.ending)
+        assertNull(ledger.lossOf(command))
+        listOf({ ledger.run(key, now = 111) }, { ledger.renew(key, now = 111) }, { ledger.release(key, now = 111) }).forEach { use ->
+            assertEquals("Lease 1 is ending: released.", assertFailsWith<UnknownLeaseException> { use() }.message)
+        }
+        ledger.grantQueue(setOf("android:P"), now = 112)
+        assertIs<Turn.Waiting>(ledger.checkIn(ticket, me, now = 112))
+
+        ledger.finish(command, now = 120)
+
+        assertNull(ledger.lease(key.id))
+        ledger.grantQueue(setOf("android:P"), now = 121)
+        assertIs<Turn.Granted>(ledger.checkIn(ticket, me, now = 121))
+        assertEquals(listOf("granted", "exec: sleep 50", "queued", "ending: released", "exec_ended: exit 0", "released"), ledger.events().take(6))
+        assertEquals("Lease 1 has ended: released.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, now = 122) }.message)
+    }
+
+    @Test
+    fun `a revoked lease tells its command why, and ends with it`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key)
+
+        ledger.revoke(key.id, "I need the phone", now = 110)
+
+        assertEquals("revoked, I need the phone", ledger.lossOf(command))
+        assertEquals(true, ledger.lease(key.id)?.ending)
+        ledger.finish(command, now = 111)
+        assertNull(ledger.lease(key.id))
+        assertEquals("Lease 1 has ended: revoked, I need the phone.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, now = 112) }.message)
+    }
+
+    @Test
+    fun `a released lease can still be revoked while its command runs`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key)
+        ledger.release(key, now = 110)
+
+        ledger.revoke(key.id, null, now = 111)
+
+        assertEquals("revoked", ledger.lossOf(command))
+    }
+
+    @Test
+    fun `revoke ends an unused lease at once, and needs an active one`() = withLedger { ledger ->
+        val key = ledger.newLease()
+
+        ledger.revoke(key.id, null, now = 110)
+
+        assertNull(ledger.lease(key.id))
+        assertFailsWith<UnknownLeaseException> { ledger.revoke(key.id, null, now = 111) }
+        assertEquals(listOf("granted", "revoked"), ledger.events())
+    }
+
+    @Test
+    fun `a command that lost its dawr exec is stopped, and the lease keeps its last activity`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val command = ledger.run(key)
+        ledger.beat(command, now = 130)
+        ledger.abandon(command)
+
+        ledger.reap(now = 150)
+
+        assertFalse(processes.isAlive(command.process))
+        assertEquals(130L to false, ledger.lease(key.id)?.let { it.lastActivity to it.running })
+        assertEquals("exec_ended: stopped, because its `dawr exec` died", ledger.events().last())
+        ledger.reap(now = 190)
+        assertNull(ledger.lease(key.id))
+    }
+
+    @Test
+    fun `a command stays while its dawr exec lives, also under another parent`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val exec = sleep()
+        val command = ledger.run(key)
+        ledger.write { it.execute("UPDATE execs SET exec_pid = ? WHERE id = ?", exec.pid, command.id) }
+
+        ledger.reap(now = 5_000)
+        assertTrue(processes.isAlive(command.process))
+        processes.stop(exec, Duration.ofSeconds(2))
+        ledger.reap(now = 5_001)
+
+        assertFalse(processes.isAlive(command.process))
+    }
+
+    @Test
+    fun `a device is not granted again before an abandoned command is stopped`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val command = ledger.run(key)
+        ledger.abandon(command)
+
+        val next = assertIs<ClaimResult.Granted>(ledger.request(now = 5_000))
+
+        assertEquals(2, next.key.id)
+        assertFalse(processes.isAlive(command.process))
+    }
+
+    @Test
+    fun `a command that ended with its dawr exec does not hold the lease`() = withLedger { ledger ->
+        val key = ledger.newLease(idle = 60)
+        val command = ledger.run(key)
+        processes.stop(command.process, Duration.ofSeconds(2))
+        ledger.abandon(command)
+
+        ledger.reap(now = 110)
+        assertEquals(false, ledger.lease(key.id)?.running)
+        ledger.release(key, now = 111)
+
+        assertNull(ledger.lease(key.id))
+    }
+
+    @Test
+    fun `the event log hides the secrets of leases and tickets`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val command = ledger.run(key, line = "sh -c 'dawr renew $key' ${"x".repeat(1_000)}")
+        ledger.finish(command, now = 101)
+
+        val line = ledger.events()[1]
+        assertTrue(line.startsWith("exec: sh -c 'dawr renew ${key.id}-***' xxx"), line)
+        assertTrue(line.length < 600)
+    }
+}

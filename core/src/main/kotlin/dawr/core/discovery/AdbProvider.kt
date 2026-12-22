@@ -1,5 +1,6 @@
 package dawr.core.discovery
 
+import dawr.core.Device
 import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
@@ -30,6 +31,8 @@ class AdbProvider(
         val stopped = if (hiddenAvd) emptyList() else stoppedAvds(attached.map { it.id }, problems)
         return Discovery(attached + stopped, problems.warnings, problems.unanswered)
     }
+
+    override fun isAtItsAddress(device: Device) = identify(AdbLine(device.nativeId, DeviceState.ONLINE, null), Problems())?.id == device.id
 
     private class Problems {
         val warnings = mutableListOf<String>()

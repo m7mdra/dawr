@@ -1,5 +1,7 @@
 package dawr.core.discovery
 
+import dawr.core.Device
+import dawr.core.DeviceKind
 import dawr.core.DeviceKind.ANDROID_EMU
 import dawr.core.DeviceKind.ANDROID_REAL
 import dawr.core.DeviceState.OFFLINE
@@ -50,6 +52,24 @@ class AdbProviderTest {
             ),
             found,
         )
+    }
+
+    @Test
+    fun `tells whether a device is still at its address without asking others`() {
+        val tools = tools(
+            "adb -s emulator-5554 emu avd name" to "Pixel_7\r\nOK\r\n",
+            properties("emulator-5554") to values("sdk_gphone64_arm64", 16, 36, "EMULATOR36X", "ranchu"),
+            properties("PHONE0001") to values("SM-G991B", 14, 34, "PHONE0001"),
+        )
+        val provider = AdbProvider(Path("/sdk/adb"), null, tools)
+        fun check(id: String, kind: DeviceKind, serial: String) = provider.isAtItsAddress(Device(id, kind, serial, "x", null, ONLINE))
+
+        assertEquals(true, check("android:avd:Pixel_7", ANDROID_EMU, "emulator-5554"))
+        assertEquals(false, check("android:avd:Tablet", ANDROID_EMU, "emulator-5554"))
+        assertEquals(false, check("android:avd:Pixel_7", ANDROID_EMU, "emulator-5556"))
+        assertEquals(true, check("android:PHONE0001", ANDROID_REAL, "PHONE0001"))
+        assertEquals(false, check("android:PHONE0002", ANDROID_REAL, "PHONE0001"))
+        assertFalse(tools.calls.any { "devices" in it })
     }
 
     @Test

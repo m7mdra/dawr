@@ -1,0 +1,113 @@
+package dawr.core
+
+import java.sql.Connection
+import java.time.Duration
+
+/** How long a command has to stop before it is killed. */
+val STOP_GRACE: Duration = Duration.ofSeconds(5)
+
+/** A command that `dawr exec` runs on a lease. */
+class RunningCommand internal constructor(internal val id: Long, val leaseId: Long, val process: ProcessRef)
+
+private val processes = processControl()
+
+/** The lease that [key] opens, and its device. */
+fun Ledger.held(key: HolderKey, now: Long): ListedDevice = asHolder(key, now) { db, lease ->
+    ListedDevice(devices(db).first { it.id == lease.deviceId }, lease)
+}
+
+/**
+ * Runs [start] while nobody else can change the lease, so a command never starts on a lease that has just ended.
+ * [line] is the command for the event log.
+ */
+fun Ledger.startCommand(key: HolderKey, line: String, now: Long, start: () -> ProcessRef): RunningCommand {
+    var started: ProcessRef? = null
+    try {
+        return asHolder(key, now) { db, lease ->
+            val process = start().also { started = it }
+            val id = db.query(
+                "INSERT INTO execs(lease_id, exec_pid, child_pid, child_start, started_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+                lease.id, ProcessHandle.current().pid(), process.pid, process.startedAt, now,
+            ) { it.getLong("id") }.single()
+            touch(db, lease.id, now)
+            db.record(Event(now, "exec", lease.deviceId, lease.id, owner = lease.owner, detail = forLog(line)))
+            RunningCommand(id, lease.id, process)
+        }
+    } catch (failure: Throwable) {
+        started?.let { processes.stop(it, STOP_GRACE) }
+        throw failure
+    }
+}
+
+/** Counts as activity on the lease. */
+fun Ledger.beat(command: RunningCommand, now: Long) = write { db -> touch(db, command.leaseId, now) }
+
+/** Why the command has to stop. Null while it may go on, which it also may after a release. */
+fun Ledger.lossOf(command: RunningCommand): String? = read { db ->
+    db.query("SELECT ended_at, end_reason, end_message FROM leases WHERE id = ?", command.leaseId) {
+        val reason = it.getString("end_reason")
+        val mayFinish = reason == null || it.longOrNull("ended_at") == null && reason in FINISH_FIRST
+        if (mayFinish) null else ending(reason, it.getString("end_message"))
+    }.single()
+}
+
+/** [result] says how the command ended. The idle time of the lease starts now. */
+fun Ledger.endCommand(command: RunningCommand, result: String, now: Long) = write { db ->
+    if (markEnded(db, command, result, now)) {
+        touch(db, command.leaseId, now)
+        finishEnding(db, command.leaseId, now)
+    }
+}
+
+/** A running command stops, and `dawr exec` shows [message]. The device stays held until then. */
+fun Ledger.revoke(leaseId: Long, message: String?, now: Long): Lease {
+    reap(now)
+    return write { db ->
+        val lease = activeLeases(db).firstOrNull { it.id == leaseId } ?: throw UnknownLeaseException("Lease $leaseId is not active.")
+        end(db, lease, "revoked", now, message)
+    }
+}
+
+/** With these reasons a running command may finish. */
+private val FINISH_FIRST = setOf("released", "owner_dead")
+
+/** Commands whose `dawr exec` died without stopping them. */
+internal fun abandonedCommands(db: Connection): List<RunningCommand> =
+    db.query("SELECT * FROM execs WHERE ended_at IS NULL") {
+        val process = ProcessRef(it.getLong("child_pid"), it.getLong("child_start"))
+        RunningCommand(it.getLong("id"), it.getLong("lease_id"), process) to it.getLong("exec_pid")
+    }.filterNot { (command, exec) -> isWatched(command, exec) }.map { (command, _) -> command }
+
+/**
+ * True while the `dawr exec` with the pid [exec] lives. A later process with that pid started after the command. The
+ * parent settles it when the clock was changed, and the start time when a debugger has become the parent.
+ */
+private fun isWatched(command: RunningCommand, exec: Long): Boolean =
+    processes.parentOf(command.process) == exec ||
+        ProcessHandle.of(exec).filter { it.isAlive }.flatMap { it.info().startInstant() }
+            .map { it.toEpochMilli() <= command.process.startedAt }.orElse(false)
+
+/** Stops the command. Returns what to log about it, or null when something of it still runs. */
+internal fun stopAbandoned(command: RunningCommand): String? {
+    if (!processes.isAlive(command.process)) return "its `dawr exec` died"
+    processes.stop(command.process, STOP_GRACE)
+    return "stopped, because its `dawr exec` died".takeUnless { processes.isAlive(command.process) }
+}
+
+/** False when it was marked before. */
+internal fun markEnded(db: Connection, command: RunningCommand, result: String, now: Long): Boolean {
+    db.query("UPDATE execs SET ended_at = ? WHERE id = ? AND ended_at IS NULL RETURNING id", now, command.id) { it.getLong("id") }
+        .firstOrNull() ?: return false
+    val (device, owner) = db.query("SELECT device_id, owner FROM leases WHERE id = ?", command.leaseId) { it.getString("device_id") to it.getString("owner") }.single()
+    db.record(Event(now, "exec_ended", device, command.leaseId, owner = owner, detail = result))
+    return true
+}
+
+private fun touch(db: Connection, leaseId: Long, now: Long) =
+    db.execute("UPDATE leases SET last_activity = ? WHERE id = ? AND ended_at IS NULL", now, leaseId)
+
+private const val LOGGED_CHARS = 500
+private val secret = Regex("\\b(\\d+)-[a-z0-9]{8}\\b")
+
+/** Without the secrets of leases and tickets, because every agent can read the events. */
+private fun forLog(line: String) = secret.replace(line, "$1-***").let { if (it.length > LOGGED_CHARS) it.take(LOGGED_CHARS) + "..." else it }

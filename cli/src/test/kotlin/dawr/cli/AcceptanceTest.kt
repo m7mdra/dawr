@@ -63,6 +63,9 @@ class AcceptanceTest {
             process.destroyForcibly().waitFor()
         }
 
+        /** SIGTERM. */
+        fun ask() = process.destroy()
+
         fun finish(): Pair<Int, String> {
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -269,6 +272,95 @@ class AcceptanceTest {
 
         assertContains(start("status").finish().second, "Queue\n  none")
         assertEquals(7, start("wait", "--ticket", ticket).finish().first)
+    }
+
+    private fun files(vararg names: String) = names.map { name ->
+        val file = temp.resolve(name)
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!file.exists() || !file.readText().endsWith("\n")) if (System.nanoTime() < deadline) Thread.sleep(20) else fail("no $name")
+        file.readText().trim()
+    }
+
+    private fun runs(pid: String) = ProcessHandle.of(pid.toLong()).map { it.isAlive }.orElse(false)
+
+    @Test
+    fun `a command that runs longer than the idle time keeps its lease`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+        val run = start("exec", lease, "--", "sh", "-c", "echo started > '$temp/started'; while [ ! -e '$temp/stop' ]; do sleep 0.1; done; echo from the command; exit 3")
+        files("started")
+        sql("UPDATE leases SET idle_secs = 1")
+
+        Thread.sleep(1_500)
+        assertContains(start("status").finish().second, " running\n")
+        sql("UPDATE leases SET last_activity = 1")
+        assertEquals(3, start("claim").finish().first)
+        temp.resolve("stop").writeText("")
+
+        assertEquals(3 to "from the command\n", run.finish())
+        Thread.sleep(1_100)
+        assertEquals(0, start("claim").finish().first)
+    }
+
+    @Test
+    fun `input, output and open files pass through`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+        temp.resolve("extra").writeText("from a file\n")
+        val script = temp.resolve("script").also { it.writeText("exec 9< '$temp/extra'\necho from input | '${System.getProperty("dawr.bin")}' exec $lease -- sh -c 'cat; cat <&9'\n") }
+
+        val shell = ProcessBuilder("sh", "$script").redirectErrorStream(true)
+            .apply { environment() += mapOf("DAWR_HOME" to "$home", "JAVA_HOME" to System.getProperty("java.home"), "PATH" to "$tools:${System.getenv("PATH")}") }.start()
+
+        assertEquals("from input\nfrom a file\n", shell.inputReader().readText())
+        assertEquals(0, shell.waitFor())
+    }
+
+    @Test
+    fun `exec for another phone installs nothing`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+        sql("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('android:OTHER', 'android_real', 'OTHER', 'Other', 'online', 1)")
+
+        assertEquals(64, start("exec", lease, "--", "adb", "-s", "OTHER", "install", "app.apk").finish().first)
+        assertEquals(8, start("exec", "1-wrong234", "--", "adb", "install", "app.apk").finish().first)
+        assertEquals(0, temp.resolve("calls").readLines().count { "install" in it })
+        start("exec", lease, "--", "adb", "-s", "{device}", "install", "app.apk").finish()
+        assertEquals(listOf("adb -s PHONE0001 install app.apk"), temp.resolve("calls").readLines().filter { "install" in it })
+    }
+
+    @Test
+    fun `a command whose dawr exec was killed is stopped before the device is granted again`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+        val run = start("exec", lease, "--", "sh", "-c", "sleep 50 & echo $! > '$temp/child'; echo $$ > '$temp/command'; wait")
+        val pids = files("child", "command")
+
+        run.kill()
+        assertTrue(pids.all(::runs))
+        sql("UPDATE leases SET last_activity = last_activity - 1800")
+
+        assertEquals("2", value("lease", start("claim").finish()).substringBefore('-'))
+        assertTrue(pids.none(::runs))
+    }
+
+    @Test
+    fun `a dawr exec that is asked to stop takes its command with it`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        val lease = value("lease", start("claim").finish())
+        val run = start("exec", lease, "--", "sh", "-c", "echo $$ > '$temp/command'; sleep 50")
+        val pid = files("command").single()
+
+        run.ask()
+
+        assertEquals(143, run.finish().first)
+        assertTrue(!runs(pid))
+        assertContains(start("status").finish().second, Regex("exec_ended .* exit 143\n"))
     }
 
     private fun value(name: String, run: Pair<Int, String>): String {
