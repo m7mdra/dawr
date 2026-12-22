@@ -1,5 +1,10 @@
 package dawr.cli
 
+import dawr.core.DeviceKind
+import dawr.core.DeviceProvider
+import dawr.core.DeviceState
+import dawr.core.Discovery
+import dawr.core.FoundDevice
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.sql.DriverManager
@@ -17,11 +22,22 @@ class CliTest {
 
     private data class Run(val code: Int, val out: String, val err: String)
 
+    private class Fake(private val answer: () -> Discovery) : DeviceProvider {
+        override val name = "adb"
+        override val kinds = setOf(DeviceKind.ANDROID_EMU, DeviceKind.ANDROID_REAL)
+        override fun isAvailable() = true
+        override fun discover() = answer()
+    }
+
+    private val pixel = FoundDevice("android:avd:Pixel_7", DeviceKind.ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 14", 34, DeviceState.ONLINE)
+    private val tablet = FoundDevice("android:avd:Tablet", DeviceKind.ANDROID_EMU, "Tablet", "Tablet", null, null, DeviceState.SHUTDOWN)
+    private var found = { Discovery(emptyList()) }
+
     private fun dawr(vararg args: String): Run {
         val out = StringBuilder()
         val err = StringBuilder()
         val clock = Clock.fixed(Instant.ofEpochSecond(10_000), ZoneOffset.UTC)
-        val code = Cli(mapOf("DAWR_HOME" to home.toString()), clock, out::appendLine, err::appendLine).run(args.toList())
+        val code = Cli(mapOf("DAWR_HOME" to home.toString()), clock, out::appendLine, err::appendLine, listOf(Fake { found() })).run(args.toList())
         return Run(code, out.toString(), err.toString())
     }
 
@@ -150,5 +166,102 @@ class CliTest {
         val row = dawr("status").out.lines().single { "exec" in it }
 
         assertContains(row, "a b [31mc")
+    }
+
+    @Test
+    fun `list finds devices and shows who holds them`() {
+        dawr("status")
+        addHeldDevice()
+        found = { Discovery(listOf(pixel, tablet)) }
+
+        val expected = """
+            ID                   NAME     OS          STATE     LEASE  HOLDER
+            android:avd:Pixel_7  Pixel_7  Android 14  online    7      login-tests
+            android:avd:Tablet   Tablet   -           shutdown  -      -
+
+        """.trimIndent()
+
+        assertEquals(Run(0, expected, ""), dawr("list"))
+    }
+
+    @Test
+    fun `list as JSON holds the lease and never its token hash`() {
+        dawr("status")
+        addHeldDevice()
+        found = { Discovery(listOf(pixel, tablet)) }
+
+        val expected = """{"devices":[""" +
+            """{"id":"android:avd:Pixel_7","kind":"android_emu","native_id":"emulator-5554","name":"Pixel_7","os":"Android 14","state":"online",""" +
+            """"lease":{"id":7,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":9280,"last_activity":9880,"idle_secs":1800,"ending":false}},""" +
+            """{"id":"android:avd:Tablet","kind":"android_emu","native_id":"Tablet","name":"Tablet","os":null,"state":"shutdown","lease":null}]}""" + "\n"
+
+        assertEquals(Run(0, expected, ""), dawr("list", "--json"))
+    }
+
+    @Test
+    fun `list without devices says so`() {
+        assertEquals(Run(0, "No devices found.\n", ""), dawr("list"))
+        assertEquals(Run(0, """{"devices":[]}""" + "\n", ""), dawr("list", "--json"))
+    }
+
+    @Test
+    fun `list still works when a source fails, with one line on stderr`() {
+        found = { Discovery(listOf(pixel)) }
+        dawr("list")
+        found = { error("cannot connect\nto the daemon") }
+
+        val run = dawr("list", "--json")
+
+        assertEquals(0, run.code)
+        assertContains(run.out, """"state":"online"""")
+        assertEquals("dawr: adb: cannot connect to the daemon\n", run.err)
+    }
+
+    @Test
+    fun `add registers a device that list then shows`() {
+        assertEquals(Run(0, "Added manual:Mac mini\n", ""), dawr("add", "this-mac", "--kind", "desktop", "--name", "Mac mini"))
+
+        assertContains(dawr("list").out, Regex("manual:Mac mini +Mac mini +- +online +- +-"))
+        assertEquals(
+            """{"id":"manual:Mac mini","kind":"desktop","native_id":"this-mac","name":"Mac mini","os":null,"state":"online"}""" + "\n",
+            dawr("add", "this-mac", "--kind", "desktop", "--name", "Mac mini", "--json").out,
+        )
+    }
+
+    @Test
+    fun `add refuses a second name for the same computer`() {
+        dawr("add", "this-mac", "--kind", "desktop", "--name", "Mac mini")
+
+        val run = dawr("add", "this-mac", "--kind", "desktop", "--name", "Other")
+
+        assertEquals(64, run.code)
+        assertContains(run.err, "this-mac is already registered as manual:Mac mini.")
+        assertFalse("Other" in dawr("list").out)
+    }
+
+    @Test
+    fun `add refuses the kinds that Dawr finds by itself`() {
+        listOf("android_emu", "android_real", "ios_sim", "ios_real").forEach { kind ->
+            val run = dawr("add", "PHONE0001", "--kind", kind, "--name", "Mine")
+            assertEquals(64, run.code)
+            assertContains(run.err, "choose from desktop")
+        }
+        assertEquals("No devices found.\n", dawr("list").out)
+    }
+
+    @Test
+    fun `add needs a known kind, an id and a name`() {
+        fun refused(message: String, vararg args: String) {
+            val run = dawr("add", *args)
+            assertEquals(64, run.code)
+            assertContains(run.err, message)
+        }
+
+        refused("toaster", "this-mac", "--kind", "toaster", "--name", "Mac")
+        refused("missing option --kind", "this-mac", "--name", "Mac")
+        refused("missing option --name", "this-mac", "--kind", "desktop")
+        refused("missing argument <id>", "--kind", "desktop", "--name", "Mac")
+        refused("must not be blank", "this-mac", "--kind", "desktop", "--name", " ")
+        refused("must not be blank", " ", "--kind", "desktop", "--name", "Mac")
     }
 }

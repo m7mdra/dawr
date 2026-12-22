@@ -2,11 +2,12 @@ package dawr.core
 
 import java.time.Duration
 
-/** Finds one kind of device. A provider that cannot run on this machine is skipped. */
+/** Finds the devices of some [kinds]. A provider that cannot run on this machine is skipped. */
 interface DeviceProvider {
-    val platform: String
+    val name: String
+    val kinds: Set<DeviceKind>
     fun isAvailable(): Boolean
-    fun discover(): List<Device>
+    fun discover(): Discovery
 }
 
 /** A running command. The start time tells it apart from a later process with the same pid. */

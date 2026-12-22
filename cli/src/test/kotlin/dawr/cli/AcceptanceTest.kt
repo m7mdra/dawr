@@ -2,16 +2,21 @@ package dawr.cli
 
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
+import kotlin.io.path.readLines
+import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** Runs the installed launcher as its own process. */
 class AcceptanceTest {
@@ -20,23 +25,40 @@ class AcceptanceTest {
 
     private val home get() = temp.resolve("home")
 
-    private fun start(vararg args: String, env: Map<String, String> = emptyMap()): Process {
+    /** Fake device tools come first on PATH, so no test can reach a real one. */
+    private val tools by lazy { Files.createDirectory(temp.resolve("tools")).also { folder -> listOf("adb", "emulator", "xcrun").forEach { fake(folder, it, "exit 1") } } }
+
+    private fun fake(folder: Path, name: String, script: String) {
+        val file = folder.resolve(name)
+        file.writeText("#!/bin/sh\necho \"$name $*\" >> '${temp.resolve("calls")}'\n$script\n")
+        file.toFile().setExecutable(true)
+    }
+
+    private fun start(vararg args: String, env: Map<String, String> = emptyMap()): Running {
         val windows = System.getProperty("os.name").startsWith("Windows")
         val launcher = System.getProperty("dawr.bin") + if (windows) ".bat" else ""
-        return ProcessBuilder(launcher, *args)
+        val output = Files.createTempFile(temp, "run", ".txt")
+        val process = ProcessBuilder(launcher, *args)
             .apply {
                 environment()["DAWR_HOME"] = home.toString()
                 environment()["JAVA_HOME"] = System.getProperty("java.home")
+                environment()["PATH"] = "$tools${File.pathSeparator}${System.getenv("PATH")}"
                 environment() += env
             }
             .redirectErrorStream(true)
+            .redirectOutput(output.toFile())
             .start()
+        return Running(process, output)
     }
 
-    private fun Process.finish(): Pair<Int, String> {
-        val output = inputStream.bufferedReader().readText()
-        check(waitFor(30, TimeUnit.SECONDS)) { "dawr did not exit" }
-        return exitValue() to output
+    private class Running(private val process: Process, private val output: Path) {
+        fun finish(): Pair<Int, String> {
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                fail("dawr did not exit. It printed: ${output.readText()}")
+            }
+            return process.exitValue() to output.readText()
+        }
     }
 
     @Test
@@ -89,5 +111,59 @@ class AcceptanceTest {
         assertEquals(1, output.trim().lines().size, output)
         assertContains(output, "dawr: ")
         assertContains(output, "$locked")
+    }
+
+    @Test
+    fun `list finds devices through the tools on PATH, once each, and tracks the ones that leave`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        val simulator = "AAAAAAAA-0000-4000-8000-000000000001"
+        val phoneFields = "device usb:1-1 product:o1s model:SM_G991B device:o1s transport_id:2"
+        val android = { phone: String ->
+            """
+            case "$*" in
+              "devices -l") printf 'List of devices attached\n%s\n%s\n' 'emulator-5554 device transport_id:1' '$phone' ;;
+              "-s emulator-5554 emu avd name") printf 'Pixel_7\r\nOK\r\n' ;;
+              "-s PHONE0001 shell "*) printf 'SM-G991B\n14\n34\nPHONE0001\nqcom\n\n\n' ;;
+              "-s emulator-5554 shell "*) printf 'sdk\n16\n36\nX\nranchu\nPixel_7\n\n' ;;
+              *) exit 1 ;;
+            esac
+            """.trimIndent()
+        }
+        fake(tools, "adb", android("PHONE0001 $phoneFields"))
+        fake(tools, "emulator", "printf 'Pixel_7\nTablet\n'")
+        fake(
+            tools, "xcrun",
+            """
+            case "$*" in
+              "--find "*) exit 0 ;;
+              "simctl list devices -j") echo '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-27-3":[{"udid":"$simulator","isAvailable":true,"state":"Booted","name":"iPhone 17 Pro"}]}}' ;;
+              "devicectl list devices --json-output "*) echo '{"result":{"devices":[{"visibilityClass":"simulators","hardwareProperties":{"udid":"$simulator","platform":"iOS","reality":"simulated"}}]}}' > "$5" ;;
+              *) exit 1 ;;
+            esac
+            """.trimIndent(),
+        )
+
+        val (code, first) = start("list").finish()
+        fake(tools, "adb", android(""))
+        val second = start("list").finish().second
+
+        assertEquals(0, code, first)
+        assertEquals(
+            """
+            ID                                        NAME           OS          STATE     LEASE  HOLDER
+            android:PHONE0001                         SM-G991B       Android 14  online    -      -
+            android:avd:Pixel_7                       Pixel_7        Android 16  online    -      -
+            android:avd:Tablet                        Tablet         -           shutdown  -      -
+            ios:$simulator  iPhone 17 Pro  iOS 27.3    online    -      -
+
+            """.trimIndent(),
+            first,
+        )
+        assertContains(second, Regex("android:PHONE0001 .* offline "))
+        val readOnly = Regex(
+            "adb devices -l|adb -s \\S+ emu avd name|adb -s \\S+ shell getprop [a-z._]+(; getprop [a-z._]+)*|emulator -list-avds|" +
+                "xcrun --find \\w+|xcrun simctl list devices -j|xcrun devicectl list devices --json-output \\S+",
+        )
+        assertEquals(emptyList(), temp.resolve("calls").readLines().filterNot(readOnly::matches))
     }
 }

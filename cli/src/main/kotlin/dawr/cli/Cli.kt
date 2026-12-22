@@ -8,6 +8,7 @@ import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
 import dawr.core.DawrHome
+import dawr.core.DeviceProvider
 import dawr.core.ExitCode
 import dawr.core.Ledger
 import java.time.Clock
@@ -18,9 +19,14 @@ class Cli(
     private val clock: Clock,
     private val out: (String) -> Unit,
     private val err: (String) -> Unit,
+    private val providers: List<DeviceProvider>,
 ) {
     fun run(args: List<String>): Int {
-        val root = DawrCommand().subcommands(StatusCommand(::openLedger, clock, out))
+        val root = DawrCommand().subcommands(
+            ListCommand(::openLedger, providers, clock, out, err),
+            StatusCommand(::openLedger, clock, out),
+            AddCommand(::openLedger, clock, out),
+        )
         return try {
             root.parse(args)
             ExitCode.SUCCESS.code

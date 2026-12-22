@@ -26,7 +26,7 @@ class StatusTest {
 
         val status = ledger.status()
 
-        assertEquals(listOf(Device("android:avd:Pixel_7", "android_emu", "emulator-5554", "Pixel_7", "Android 14", "online")), status.devices)
+        assertEquals(listOf(Device("android:avd:Pixel_7", DeviceKind.ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 14", DeviceState.ONLINE)), status.devices)
         assertEquals(listOf(Lease(2, "android:avd:Pixel_7", "login-tests", "agent", "login", grantedAt = 3, lastActivity = 4, idleSecs = 1800, ending = false)), status.leases)
     }
 

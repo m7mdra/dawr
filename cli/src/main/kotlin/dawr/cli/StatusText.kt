@@ -6,13 +6,12 @@ import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 internal class StatusText(private val clock: Clock) {
-    private val controlCharacters = Regex("\\p{Cntrl}+")
     private val timeFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(clock.zone)
 
     fun render(status: Status): String {
         val now = clock.instant().epochSecond
         return listOf(
-            section("Devices", listOf("ID", "NAME", "OS", "STATE"), status.devices.map { listOf(it.id, it.name, it.os, it.state) }),
+            section("Devices", listOf("ID", "NAME", "OS", "STATE"), status.devices.map { listOf(it.id, it.name, it.os, it.state.id) }),
             section(
                 "Leases",
                 listOf("ID", "DEVICE", "OWNER", "PURPOSE", "HELD", "IDLE"),
@@ -38,10 +37,7 @@ internal class StatusText(private val clock: Clock) {
 
     private fun section(title: String, header: List<String>, rows: List<List<Any?>>): String {
         if (rows.isEmpty()) return "$title\n  none"
-        val cells = listOf(header) + rows.map { row -> row.map { it?.toString()?.replace(controlCharacters, " ") ?: "-" } }
-        val widths = header.indices.map { column -> cells.maxOf { it[column].length } }
-        val lines = cells.map { row -> row.mapIndexed { column, cell -> cell.padEnd(widths[column]) }.joinToString("  ").trimEnd() }
-        return (listOf(title) + lines.map { "  $it" }).joinToString("\n")
+        return (listOf(title) + table(header, rows).map { "  $it" }).joinToString("\n")
     }
 
     private fun duration(seconds: Long): String = when {
