@@ -6,6 +6,7 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -13,6 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @DisabledOnOs(OS.WINDOWS)
@@ -96,7 +98,7 @@ class ProcessControlTest {
     }
 
     @Test
-    fun `a command is alive while something of its group runs`() {
+    fun `a command is alive while something that it started runs`() {
         val process = sh("sleep 50 & echo \$! > child")
         assertEquals(0, processes.waitFor(process))
         val child = written("child").toLong()
@@ -105,6 +107,33 @@ class ProcessControlTest {
         processes.stop(process, Duration.ofSeconds(5))
 
         assertFalse(processes.isAlive(process) || runs(child))
+    }
+
+    /** As `timeout` does. It ignores the request to stop. */
+    private val ownGroup = "perl -e 'setpgrp(0, 0); \$SIG{TERM} = q(IGNORE); open F, q(>child); print F qq(\$\$\\n); close F; sleep 1 while 1' &"
+
+    @Test
+    fun `a child that moved to its own group is stopped too, also by another dawr`() = listOf(processes, processControl()).forEach { control ->
+        val process = sh("$ownGroup wait")
+        val child = child("child")
+
+        assertNull(control.stop(process, Duration.ofMillis(300)))
+
+        assertFalse(control.isAlive(process) || runs(child))
+        temp.resolve("child").deleteExisting()
+    }
+
+    @Test
+    fun `a child with its own group belongs to the command after that has exited`() {
+        val process = sh("$ownGroup while [ ! -e child ]; do sleep 0.01; done")
+        assertEquals(0, processes.waitFor(process, Duration.ofSeconds(5)))
+        val child = child("child")
+        val other = processControl()
+
+        assertTrue(other.isAlive(process))
+        assertNull(other.stop(process, Duration.ofMillis(300)))
+
+        assertFalse(other.isAlive(process) || runs(child))
     }
 
     @Test
@@ -121,7 +150,7 @@ class ProcessControlTest {
     }
 
     @Test
-    fun `in a terminal the command stays in its group and stops with its children`() {
+    fun `in a terminal the command stays in its session and stops with its children`() {
         val inTerminal = PosixProcesses { false }
         val process = inTerminal.start(listOf("sh", "-c", "sleep 50 & echo \$! > '$temp/child'; ps -o pgid= -p \$\$ > '$temp/group'; wait"), System.getenv())
         val child = written("child").toLong()
@@ -134,13 +163,13 @@ class ProcessControlTest {
         assertEquals(128 + 15, inTerminal.waitFor(process))
     }
 
-    /** Without a group of its own a command is known only by its children. */
-    private val withoutGroup = mapOf("terminal" to PosixProcesses { false }, "Java" to JavaProcesses())
+    /** Without a session of its own a command is known only by its children. */
+    private val withoutSession = mapOf("terminal" to PosixProcesses { false }, "Java" to JavaProcesses())
 
     private fun child(file: String) = written(file).toLong().also { started += it }
 
     @Test
-    fun `without a group a child that ignores the request is killed too`() = withoutGroup.forEach { (name, control) ->
+    fun `without a session a child that ignores the request is killed too`() = withoutSession.forEach { (name, control) ->
         val process = control.sh("(trap '' TERM; echo ready > $name-ready; while true; do sleep 0.1; done) & echo \$! > $name-child; wait")
         written("$name-ready")
         val child = child("$name-child")
@@ -152,7 +181,7 @@ class ProcessControlTest {
     }
 
     @Test
-    fun `without a group a child has the grace time to finish, also when the command is gone`() = withoutGroup.forEach { (name, control) ->
+    fun `without a session a child has the grace time to finish, also when the command is gone`() = withoutSession.forEach { (name, control) ->
         val process = control.sh("(trap 'sleep 0.5; echo done > $name-late; exit' TERM; echo ready > $name-ready; while true; do sleep 0.1; done) & echo \$! > $name-child; wait")
         written("$name-ready")
         val child = child("$name-child")
@@ -164,7 +193,7 @@ class ProcessControlTest {
     }
 
     @Test
-    fun `without a group a child that was seen is known after the command has exited`() = withoutGroup.forEach { (name, control) ->
+    fun `without a session a child that was seen is known after the command has exited`() = withoutSession.forEach { (name, control) ->
         val process = control.sh("sleep 50 & echo \$! > $name-child; while [ ! -e $name-go ]; do sleep 0.05; done")
         val child = child("$name-child")
         assertEquals(null, control.waitFor(process, Duration.ofMillis(50)), name)
@@ -179,7 +208,7 @@ class ProcessControlTest {
 
     @Test
     fun `in a terminal a service that detached itself is not stopped`() {
-        val control = withoutGroup.getValue("terminal")
+        val control = withoutSession.getValue("terminal")
         val process = control.sh("perl -MPOSIX -e 'POSIX::setsid(); open F, q(>service); print F qq(\$\$\\n); close F; exec q(sleep), 50' & wait")
         val service = written("service").toLong()
         try {

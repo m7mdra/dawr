@@ -80,7 +80,7 @@ dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d {device}
 
 Dawr stops a command together with everything it started: it asks first and kills after 5 seconds. Services that detach themselves, such as the adb server and the Gradle daemon, keep running. Processes that a finished command left behind get 2 seconds. If something does not stop, the device stays held until it does.
 
-With a terminal as input, a command shares the process group of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
+With a terminal as input, a command shares the session of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
 
 When `dawr exec` itself is killed, the next `dawr` command stops what it left running.
 

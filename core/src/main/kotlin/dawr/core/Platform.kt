@@ -22,8 +22,8 @@ class CannotRunException(message: String, val exitCode: Int) : Exception(message
 
 interface ProcessControl {
     /**
-     * Starts a command with the input, output and errors of this process. It gets its own process group where there are
-     * such groups, so [stop] reaches everything it starts.
+     * Starts a command with the input, output and errors of this process. Where there are sessions it gets
+     * its own, so [stop] reaches everything it starts.
      */
     fun start(command: List<String>, env: Map<String, String>): ProcessRef
 

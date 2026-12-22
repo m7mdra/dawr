@@ -337,8 +337,10 @@ class AcceptanceTest {
         assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
         onePhone()
         val lease = value("lease", start("claim").finish())
-        val run = start("exec", lease, "--", "sh", "-c", "sleep 50 & echo $! > '$temp/child'; echo $$ > '$temp/command'; wait")
-        val pids = files("child", "command")
+        // In its own process group, as `timeout` starts its command.
+        val moved = "setpgrp(0, 0); open F, q(>), shift; print F qq(\$\$\\n); close F; sleep 50"
+        val run = start("exec", lease, "--", "sh", "-c", "sleep 50 & echo $! > '$temp/child'; perl -e '$moved' '$temp/moved' & echo $$ > '$temp/command'; wait")
+        val pids = files("child", "moved", "command")
 
         run.kill()
         assertTrue(pids.all(::runs))

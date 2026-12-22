@@ -17,19 +17,20 @@ import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 
 /**
- * Process control for macOS and Linux. The pid of a command is also the id of its process group. A command that reads
- * from a terminal has to stay in the group of the terminal, so it gets no [group] of its own.
+ * Process control for macOS and Linux. A command gets its own session, and everything it starts stays in there, also in
+ * another process group and after its parent has exited. Only a service leaves it on purpose. A command that reads from
+ * a terminal has to stay in the session of the terminal, so it gets no [session] of its own.
  */
-internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerminal(0) }) : ProcessControl {
+internal class PosixProcesses(private val session: () -> Boolean = { !Posix.isTerminal(0) }) : ProcessControl {
     private val exitCodes = ConcurrentHashMap<Long, CompletableFuture<Int>>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
     override fun start(command: List<String>, env: Map<String, String>): ProcessRef {
-        val ownGroup = group()
-        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownGroup)
+        val ownSession = session()
+        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownSession)
         if (error == 0) {
             val process = refOf(pid.toLong())
-            if (!ownGroup) trees[process.pid] = treeOf(process)
+            if (!ownSession) trees[process.pid] = treeOf(process)
             return process.also(::collectExitCode)
         }
         val reason = if (error == Posix.ENOENT) "there is no such command" else Posix.message(error)
@@ -46,7 +47,18 @@ internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerm
         }
     }
 
-    /** A service that detached itself has its own session, and does not belong to the command any more. */
+    /** Everything that belongs to the command and still runs. */
+    private fun running(process: ProcessRef) = inSession(process).ifEmpty { treeOf(process).alive() }
+
+    /** A pid is not used again while a session has it, so only a leader can show that the session is another one. */
+    private fun inSession(process: ProcessRef): List<ProcessRef> {
+        val leader = ProcessHandle.of(process.pid)
+        val ours = if (leader.isPresent) handleOf(process) != null else process.pid > 1 && process.startedAt >= bootedAt
+        if (!ours) return emptyList()
+        return ProcessHandle.allProcesses().filter { Posix.session(it.pid()) == process.pid }.map { refOf(it.pid()) }.toList()
+    }
+
+    /** For a command in the session of the terminal. A service that detached itself has left that. */
     private fun treeOf(process: ProcessRef) = trees[process.pid] ?: Posix.session(process.pid).let { ours -> ProcessTree(process) { Posix.session(it) == ours } }
 
     override fun waitFor(process: ProcessRef, limit: Duration): Int? {
@@ -58,30 +70,28 @@ internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerm
         }
     }
 
-    override fun isAlive(process: ProcessRef) = groupIsAlive(process) || treeOf(process).alive().isNotEmpty()
+    override fun isAlive(process: ProcessRef) = running(process).isNotEmpty()
 
     override fun parentOf(process: ProcessRef): Long? = parentOf(process.pid)
 
     override fun stop(process: ProcessRef, grace: Duration): ProcessRef? {
-        val tree = treeOf(process)
-        val byGroup = groupIsAlive(process)
-        fun left() = if (byGroup) process.takeIf { groupIsAlive(it) } else tree.alive().firstOrNull()
-        fun send(signal: Int) = if (byGroup) Posix.kill(-process.pid.toInt(), signal) else tree.alive().forEach { Posix.kill(it.pid.toInt(), signal) }
-        if (left() == null) return null
-        send(SIGTERM)
+        if (!isAlive(process)) return null
+        send(process, SIGTERM)
         // A stopped process gets the request only when it goes on.
-        send(Posix.SIGCONT)
-        if (waitUntil(grace) { left() == null }) return null
-        send(SIGKILL)
-        waitUntil(KILL_WAIT) { left() == null }
-        return left()
+        send(process, Posix.SIGCONT)
+        if (waitUntil(grace) { !isAlive(process) }) return null
+        waitUntil(KILL_WAIT) {
+            send(process, SIGKILL)
+            !isAlive(process)
+        }
+        return if (inSession(process).isNotEmpty()) process else treeOf(process).alive().firstOrNull()
     }
 
-    /** A pid is not used again while a group has it, so only a leader can show that the group is another one. */
-    private fun groupIsAlive(process: ProcessRef): Boolean {
-        val leader = ProcessHandle.of(process.pid)
-        val ours = if (leader.isPresent) handleOf(process) != null else process.startedAt >= bootedAt
-        return ours && Posix.kill(-process.pid.toInt(), 0) != Posix.ESRCH
+    /** The group of the command gets the signal at once, so a shell in it cannot go on with its next command. */
+    private fun send(process: ProcessRef, signal: Int) {
+        val (inGroup, others) = running(process).partition { Posix.group(it.pid) == process.pid }
+        if (inGroup.isNotEmpty()) Posix.kill(-process.pid, signal)
+        others.forEach { Posix.kill(it.pid, signal) }
     }
 
     private companion object {
@@ -94,13 +104,13 @@ internal class PosixProcesses(private val group: () -> Boolean = { !Posix.isTerm
 
 /** The system calls that Java has no API for. */
 private object Posix {
-    const val ESRCH = 3
     const val ENOENT = 2
     private const val EINTR = 4
-    private const val SETPGROUP = 2
     private const val SETSIGMASK = 8
 
-    val SIGCONT = if (System.getProperty("os.name") == "Linux") 18 else 19
+    private val linux = System.getProperty("os.name") == "Linux"
+    private val SETSID = if (linux) 0x80 else 0x400
+    val SIGCONT = if (linux) 18 else 19
 
     private val linker = Linker.nativeLinker()
     private val errno = Linker.Option.captureStateLayout()
@@ -117,12 +127,13 @@ private object Posix {
     private val attrFlags by lazy { find("posix_spawnattr_setflags", ADDRESS, JAVA_SHORT) }
     private val spawnp by lazy { find("posix_spawnp", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS) }
     private val waitpid by lazy { findWithErrno("waitpid", JAVA_INT, ADDRESS, JAVA_INT) }
-    private val kill by lazy { findWithErrno("kill", JAVA_INT, JAVA_INT) }
+    private val kill by lazy { find("kill", JAVA_INT, JAVA_INT) }
     private val isatty by lazy { find("isatty", JAVA_INT) }
     private val getsid by lazy { find("getsid", JAVA_INT) }
+    private val getpgid by lazy { find("getpgid", JAVA_INT) }
 
     /** Returns the pid and an error number, which is 0 when the command runs. */
-    fun spawn(command: List<String>, env: List<String>, ownGroup: Boolean): Pair<Int, Int> = Arena.ofConfined().use { arena ->
+    fun spawn(command: List<String>, env: List<String>, ownSession: Boolean): Pair<Int, Int> = Arena.ofConfined().use { arena ->
         // Large enough for the types of both systems.
         val attributes = arena.allocate(512, 16)
         val noSignals = arena.allocate(128, 16)
@@ -131,7 +142,7 @@ private object Posix {
         try {
             // The JVM blocks some signals, and a command would inherit that.
             attrMask.invokeWithArguments(attributes, noSignals)
-            attrFlags.invokeWithArguments(attributes, (if (ownGroup) SETPGROUP or SETSIGMASK else SETSIGMASK).toShort())
+            attrFlags.invokeWithArguments(attributes, (if (ownSession) SETSID or SETSIGMASK else SETSIGMASK).toShort())
             val error = spawnp.invokeWithArguments(
                 pid, arena.allocateFrom(command.first()), MemorySegment.NULL, attributes, strings(arena, command), strings(arena, env),
             ) as Int
@@ -156,14 +167,15 @@ private object Posix {
         status.get(JAVA_INT, 0)
     }
 
-    /** Returns 0 or the error number. A negative [pid] means the group with that id. */
-    fun kill(pid: Int, signal: Int): Int = Arena.ofConfined().use { arena ->
-        val state = arena.allocate(errno)
-        if (kill.invokeWithArguments(state, pid, signal) as Int == 0) 0 else state.get(JAVA_INT, 0)
+    /** A negative [pid] means the group with that id. */
+    fun kill(pid: Long, signal: Int) {
+        kill.invokeWithArguments(pid.toInt(), signal)
     }
 
     /** The id of the session that a process is in, or -1 when it has gone. */
-    fun session(pid: Long) = getsid.invokeWithArguments(pid.toInt()) as Int
+    fun session(pid: Long) = (getsid.invokeWithArguments(pid.toInt()) as Int).toLong()
+
+    fun group(pid: Long) = (getpgid.invokeWithArguments(pid.toInt()) as Int).toLong()
 
     fun isTerminal(file: Int) = isatty.invokeWithArguments(file) as Int == 1
 

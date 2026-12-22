@@ -215,6 +215,14 @@ class ExecCommandTest {
     }
 
     @Test
+    fun `a child in its own process group stops with the command`() {
+        val run = exec("--max", "1s", *sh("perl -e 'setpgrp(0, 0); open F, q(>pid); print F qq(\$\$\\n); close F; sleep 50'; echo after"))
+
+        assertEquals(9, run.code)
+        assertFalse(runs(waitForFile("pid")))
+    }
+
+    @Test
     fun `a revoked lease stops its command and says why`() {
         val run = inBackground(*sh("echo \$\$ > pid; sleep 50"))
         val pid = waitForFile("pid")

@@ -4,7 +4,7 @@ import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
-/** Process control without process groups. It knows only the children that are still linked to the command. */
+/** Process control without sessions. It knows only the children that are still linked to the command. */
 internal class JavaProcesses : ProcessControl {
     private val started = ConcurrentHashMap<Long, Process>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
