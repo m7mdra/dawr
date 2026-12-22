@@ -2,7 +2,7 @@
 
 Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger.
 
-The project is at its first milestone. `dawr status` works, and the desktop app only shows where the ledger is.
+Dawr finds devices and shows them. Claiming one does not work yet, and the desktop app only shows where the ledger is.
 
 ## Build and test
 
@@ -21,6 +21,28 @@ cli/build/install/dawr/bin/dawr status --json
 ```
 
 `./gradlew :app:run` opens the desktop app.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `dawr list` | Finds the devices, then lists them with their state and holder |
+| `dawr status` | Shows devices, leases, the queue and the last events from the ledger |
+| `dawr add ID --kind K --name N` | Registers a device by hand, such as this computer |
+
+Each one takes `--json`.
+
+## Devices
+
+| Source | Finds | Needs |
+| --- | --- | --- |
+| `adb` | Android phones and emulators, and AVDs that are not running | `adb`, and `emulator` for the AVDs |
+| `simctl` | iOS simulators, running or not | Xcode |
+| `devicectl` | iPhones and iPads | Xcode |
+
+Dawr looks for the tools on `PATH`, then in the Android SDK. A source that is not installed is skipped. When one fails, `dawr list` prints a line on stderr and its devices keep their last state.
+
+A device that is no longer found is `offline`. An AVD has no OS until it has run once.
 
 ## Modules
 

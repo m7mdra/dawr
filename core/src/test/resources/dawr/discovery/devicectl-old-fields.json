@@ -1,0 +1,47 @@
+{
+  "info": {
+    "commandType": "devicectl.list.devices",
+    "jsonVersion": 6,
+    "outcome": "success"
+  },
+  "result": {
+    "devices": [
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000001",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "connected",
+          "transportType": "wired"
+        },
+        "deviceProperties": {
+          "name": "Test iPhone",
+          "osVersionNumber": "17.4"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000001A"
+        }
+      },
+      {
+        "identifier": "AAAAAAAA-0000-4000-8000-000000000001",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "connected",
+          "transportType": "wired"
+        },
+        "deviceProperties": {
+          "name": "iPhone 17 Pro",
+          "osVersionNumber": "27.3"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "simulated",
+          "udid": "AAAAAAAA-0000-4000-8000-000000000001"
+        }
+      }
+    ]
+  }
+}

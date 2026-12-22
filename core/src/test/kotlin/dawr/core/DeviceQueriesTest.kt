@@ -1,0 +1,184 @@
+package dawr.core
+
+import dawr.core.DeviceKind.ANDROID_EMU
+import dawr.core.DeviceKind.ANDROID_REAL
+import dawr.core.DeviceKind.DESKTOP
+import dawr.core.DeviceKind.IOS_SIM
+import dawr.core.DeviceState.OFFLINE
+import dawr.core.DeviceState.ONLINE
+import dawr.core.DeviceState.OUT_OF_SERVICE
+import dawr.core.DeviceState.SHUTDOWN
+import dawr.core.DeviceState.UNAUTHORIZED
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class DeviceQueriesTest {
+    @TempDir
+    lateinit var temp: Path
+
+    private class Fake(
+        override val name: String,
+        override val kinds: Set<DeviceKind>,
+        private val available: Boolean = true,
+        private val answer: () -> Discovery,
+    ) : DeviceProvider {
+        override fun isAvailable() = available
+        override fun discover() = answer()
+    }
+
+    private val pixel = FoundDevice("android:avd:Pixel_7", ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 16", 36, ONLINE)
+    private val phone = FoundDevice("android:PHONE0001", ANDROID_REAL, "PHONE0001", "SM-G991B", "Android 14", 34, ONLINE)
+    private val simulator = FoundDevice("ios:SIM1", IOS_SIM, "SIM1", "iPhone 17 Pro", "iOS 27.3", 27, ONLINE)
+
+    private fun withLedger(block: (Ledger) -> Unit) = Ledger.open(DawrHome(temp)).use(block)
+
+    private fun adb(vararg devices: FoundDevice, warnings: List<String> = emptyList()) =
+        Fake("adb", setOf(ANDROID_EMU, ANDROID_REAL)) { Discovery(devices.toList(), warnings) }
+
+    private fun simctl(vararg devices: FoundDevice) = Fake("simctl", setOf(IOS_SIM)) { Discovery(devices.toList()) }
+
+    private fun Ledger.states() = listDevices().associate { it.device.id to it.device.state }
+
+    private fun Ledger.execute(sql: String) = write { it.execute(sql) }
+
+    @Test
+    fun `found devices are stored with everything the sources said`() = withLedger { ledger ->
+        assertEquals(emptyList(), ledger.refreshDevices(listOf(adb(pixel, phone), simctl(simulator)), now = 100))
+
+        assertEquals(
+            listOf(
+                Device("android:PHONE0001", ANDROID_REAL, "PHONE0001", "SM-G991B", "Android 14", ONLINE),
+                Device("android:avd:Pixel_7", ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 16", ONLINE),
+                Device("ios:SIM1", IOS_SIM, "SIM1", "iPhone 17 Pro", "iOS 27.3", ONLINE),
+            ),
+            ledger.listDevices().map { it.device },
+        )
+        assertEquals(listOf(34 to 100L, 36 to 100L, 27 to 100L), ledger.read { db -> db.query("SELECT os_num, last_seen FROM devices ORDER BY id") { it.getInt(1) to it.getLong(2) } })
+        assertEquals(emptyList(), ledger.status().events)
+    }
+
+    @Test
+    fun `an emulator that moved to another port keeps its id`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(pixel)), now = 100)
+        ledger.refreshDevices(listOf(adb(pixel.copy(nativeId = "emulator-5556"))), now = 200)
+
+        assertEquals(listOf("emulator-5556"), ledger.listDevices().map { it.device.nativeId })
+    }
+
+    @Test
+    fun `a device that disappears is offline and the event log says so`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(pixel, phone), simctl(simulator)), now = 100)
+        ledger.refreshDevices(listOf(adb(pixel), simctl(simulator)), now = 200)
+        ledger.refreshDevices(listOf(adb(pixel), simctl(simulator)), now = 300)
+
+        assertEquals(mapOf(phone.id to OFFLINE, pixel.id to ONLINE, simulator.id to ONLINE), ledger.states())
+        assertEquals(listOf(Event(200, "device_state", phone.id, detail = "online to offline")), ledger.status().events)
+        assertEquals(listOf(100L), ledger.read { db -> db.query("SELECT last_seen FROM devices WHERE id = ?", phone.id) { it.getLong(1) } })
+    }
+
+    @Test
+    fun `an unknown name or OS keeps the last known one`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(phone)), now = 100)
+        ledger.refreshDevices(listOf(adb(phone.copy(name = null, os = null, osNum = null, state = UNAUTHORIZED))), now = 200)
+
+        assertEquals(listOf(Device(phone.id, ANDROID_REAL, "PHONE0001", "SM-G991B", "Android 14", UNAUTHORIZED)), ledger.listDevices().map { it.device })
+        assertEquals(listOf(34), ledger.read { db -> db.query("SELECT os_num FROM devices") { it.getInt(1) } })
+    }
+
+    @Test
+    fun `a new device without a name is listed by its native id`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(phone.copy(name = null))), now = 100)
+
+        assertEquals(listOf("PHONE0001"), ledger.listDevices().map { it.device.name })
+    }
+
+    @Test
+    fun `a failing or partial source changes no missing device and stops no other source`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(pixel, phone), simctl(simulator)), now = 100)
+        val broken = Fake("adb", setOf(ANDROID_EMU, ANDROID_REAL)) { error("cannot\nconnect") }
+
+        assertEquals(listOf("adb: cannot connect"), ledger.refreshDevices(listOf(broken, simctl()), now = 200))
+        assertEquals(mapOf(phone.id to ONLINE, pixel.id to ONLINE, simulator.id to OFFLINE), ledger.states())
+
+        val partial = adb(phone.copy(state = OFFLINE), warnings = listOf("cannot list AVDs"))
+        assertEquals(listOf("adb: cannot list AVDs"), ledger.refreshDevices(listOf(partial), now = 300))
+        assertEquals(mapOf(phone.id to OFFLINE, pixel.id to ONLINE, simulator.id to OFFLINE), ledger.states())
+    }
+
+    @Test
+    fun `a source that this machine lacks is not asked and changes nothing`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(phone)), now = 100)
+        val missing = Fake("adb", setOf(ANDROID_EMU, ANDROID_REAL), available = false) { error("asked") }
+
+        assertEquals(emptyList(), ledger.refreshDevices(listOf(missing), now = 200))
+        assertEquals(mapOf(phone.id to ONLINE), ledger.states())
+    }
+
+    @Test
+    fun `out of service survives a refresh, found or missing`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(pixel, phone)), now = 100)
+        ledger.execute("UPDATE devices SET state = 'out_of_service'")
+        ledger.refreshDevices(listOf(adb(pixel)), now = 200)
+
+        assertEquals(mapOf(phone.id to OUT_OF_SERVICE, pixel.id to OUT_OF_SERVICE), ledger.states())
+        assertEquals(emptyList(), ledger.status().events)
+    }
+
+    @Test
+    fun `sources are asked at the same time`() = withLedger { ledger ->
+        val both = CyclicBarrier(2)
+        val meet = { both.await(5, TimeUnit.SECONDS); Discovery(emptyList()) }
+
+        assertEquals(emptyList(), ledger.refreshDevices(listOf(Fake("adb", emptySet(), answer = meet), Fake("simctl", emptySet(), answer = meet)), now = 1))
+    }
+
+    @Test
+    fun `a listed device shows its active lease only`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(pixel, phone.copy(state = SHUTDOWN))), now = 100)
+        ledger.execute("INSERT INTO leases(id, device_id, owner, owner_kind, granted_at, last_activity, ended_at) VALUES (1, '${phone.id}', 'old', 'agent', 1, 1, 2)")
+        ledger.execute("INSERT INTO leases(id, device_id, owner, owner_kind, granted_at, last_activity) VALUES (2, '${pixel.id}', 'login-tests', 'agent', 3, 4)")
+
+        assertEquals(listOf(phone.id to null, pixel.id to "login-tests"), ledger.listDevices().map { it.device.id to it.lease?.owner })
+    }
+
+    @Test
+    fun `a device added by hand stays online through refreshes`() = withLedger { ledger ->
+        val mac = ledger.addDevice("this-mac", DESKTOP, "Mac mini", now = 100)
+        ledger.refreshDevices(listOf(adb(), simctl()), now = 200)
+
+        assertEquals(Device("manual:Mac mini", DESKTOP, "this-mac", "Mac mini", null, ONLINE), mac)
+        assertEquals(listOf(mac), ledger.listDevices().map { it.device })
+        assertEquals(listOf(Event(100, "device_added", mac.id)), ledger.status().events)
+    }
+
+    @Test
+    fun `adding the same name again updates it and keeps it out of service`() = withLedger { ledger ->
+        ledger.addDevice("this-mac", DESKTOP, "Mac mini", now = 100)
+        ledger.execute("UPDATE devices SET state = 'out_of_service'")
+
+        assertEquals(Device("manual:Mac mini", DESKTOP, "new-id", "Mac mini", null, OUT_OF_SERVICE), ledger.addDevice("new-id", DESKTOP, "Mac mini", now = 200))
+    }
+
+    @Test
+    fun `one device cannot be registered twice`() = withLedger { ledger ->
+        ledger.refreshDevices(listOf(adb(phone)), now = 100)
+
+        val failure = assertFailsWith<NativeIdTakenException> { ledger.addDevice("PHONE0001", ANDROID_REAL, "My phone", now = 200) }
+
+        assertEquals("PHONE0001 is already registered as android:PHONE0001.", failure.message)
+        assertEquals(listOf(phone.id), ledger.listDevices().map { it.device.id })
+    }
+
+    @Test
+    fun `a source does not list a device again that was added by hand`() = withLedger { ledger ->
+        val byHand = ledger.addDevice("PHONE0001", ANDROID_REAL, "My phone", now = 100)
+        ledger.refreshDevices(listOf(adb(phone)), now = 200)
+
+        assertEquals(listOf(byHand), ledger.listDevices().map { it.device })
+    }
+}

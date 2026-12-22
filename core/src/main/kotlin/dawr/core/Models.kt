@@ -1,13 +1,55 @@
 package dawr.core
 
+enum class DeviceKind(val id: String, val platform: String) {
+    ANDROID_EMU("android_emu", "android"),
+    ANDROID_REAL("android_real", "android"),
+    IOS_SIM("ios_sim", "ios"),
+    IOS_REAL("ios_real", "ios"),
+    DESKTOP("desktop", "desktop"),
+    ;
+
+    companion object {
+        fun of(id: String) = entries.first { it.id == id }
+    }
+}
+
+enum class DeviceState(val id: String) {
+    ONLINE("online"),
+    SHUTDOWN("shutdown"),
+    OFFLINE("offline"),
+    UNAUTHORIZED("unauthorized"),
+    OUT_OF_SERVICE("out_of_service"),
+    ;
+
+    companion object {
+        fun of(id: String) = entries.first { it.id == id }
+    }
+}
+
 data class Device(
     val id: String,
-    val kind: String,
+    val kind: DeviceKind,
     val nativeId: String,
     val name: String,
     val os: String?,
-    val state: String,
+    val state: DeviceState,
 )
+
+/** A device as its tool reports it. A null name or OS is unknown, so the ledger keeps the last known one. */
+data class FoundDevice(
+    val id: String,
+    val kind: DeviceKind,
+    val nativeId: String,
+    val name: String?,
+    val os: String?,
+    val osNum: Int?,
+    val state: DeviceState,
+)
+
+/** What one source found. With a warning the list is partial, so a missing device may still be there. */
+data class Discovery(val devices: List<FoundDevice>, val warnings: List<String> = emptyList())
+
+data class ListedDevice(val device: Device, val lease: Lease?)
 
 /** An active lease. The secret suffix is never part of it. */
 data class Lease(

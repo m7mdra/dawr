@@ -1,0 +1,74 @@
+package dawr.core.discovery
+
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.BeforeEach
+import java.nio.file.Files
+import java.time.Duration
+import kotlin.io.path.Path
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class SystemCommandRunnerTest {
+    private val runner = SystemCommandRunner(timeout = Duration.ofSeconds(2))
+
+    private fun sh(script: String) = runner.run(listOf("/bin/sh", "-c", script))
+
+    private fun <T> seconds(block: () -> T): Double {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / 1e9
+    }
+
+    @BeforeEach
+    fun needsShell() = assumeTrue(Files.isExecutable(Path("/bin/sh")))
+
+    @Test
+    fun `returns what the tool printed`() {
+        assertEquals("one\ntwo\n", sh("echo one; echo two; echo noise >&2"))
+    }
+
+    @Test
+    fun `large output on both streams does not block`() {
+        assertEquals(300_000, sh("head -c 300000 /dev/zero | tr '\\0' x; head -c 300000 /dev/zero | tr '\\0' y >&2").length)
+    }
+
+    @Test
+    fun `a failing tool gives its exit code and its first error line`() {
+        val failure = assertFailsWith<ToolFailedException> { sh("echo; echo 'cannot connect' >&2; echo more >&2; exit 3") }
+
+        assertEquals("exit code 3: cannot connect", failure.message)
+    }
+
+    @Test
+    fun `a tool that does not exist is a tool failure`() {
+        assertFailsWith<ToolFailedException> { runner.run(listOf("/nope/adb", "devices")) }
+    }
+
+    @Test
+    fun `a tool that hangs is stopped with its children`() {
+        val marker = "3${System.nanoTime() % 100_000_000}"
+
+        val took = seconds {
+            val failure = assertFailsWith<ToolFailedException> { sh("sleep $marker; true") }
+            assertEquals("no answer in 2 seconds", failure.message)
+        }
+
+        assertTrue(took < 5, "took $took seconds")
+        Thread.sleep(200)
+        assertTrue(ProcessHandle.allProcesses().noneMatch { it.info().commandLine().orElse("").contains("sleep $marker") })
+    }
+
+    @Test
+    fun `a server that the tool leaves behind does not block`() {
+        val took = seconds { assertEquals("started\n", sh("sleep 4 & echo started")) }
+
+        assertTrue(took < 1.5, "took $took seconds")
+    }
+
+    @Test
+    fun `a tool that reads input sees none`() {
+        assertEquals("end\n", sh("cat; echo end"))
+    }
+}

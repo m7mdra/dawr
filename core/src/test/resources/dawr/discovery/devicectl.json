@@ -1,0 +1,237 @@
+{
+  "info": {
+    "commandType": "devicectl.list.devices",
+    "jsonVersion": 6,
+    "outcome": "success"
+  },
+  "result": {
+    "devices": [
+      {
+        "identifier": "AAAAAAAA-0000-4000-8000-000000000001",
+        "visibilityClass": "simulators",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "connected",
+          "transportType": "sameMachine"
+        },
+        "deviceProperties": {
+          "name": "iPhone 17 Pro",
+          "osVersionNumber": "27.3"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "simulated",
+          "udid": "AAAAAAAA-0000-4000-8000-000000000001"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "paired",
+            "state": "connected",
+            "transportType": "sameMachine"
+          },
+          "hardware": {
+            "fidelity": "simulated",
+            "osPlatform": "iOS",
+            "udid": "AAAAAAAA-0000-4000-8000-000000000001"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "27.3"
+            }
+          },
+          "state": {
+            "name": "iPhone 17 Pro"
+          }
+        }
+      },
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000001",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "connected",
+          "transportType": "wired"
+        },
+        "deviceProperties": {
+          "name": "Test iPhone",
+          "osVersionNumber": "27.2"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000001A"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "paired",
+            "state": "connected",
+            "transportType": "wired"
+          },
+          "hardware": {
+            "fidelity": "physical",
+            "osPlatform": "iOS",
+            "udid": "00000000-000000000000001A"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "27.2"
+            }
+          },
+          "state": {
+            "name": "Test iPhone"
+          }
+        }
+      },
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000002",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "disconnected",
+          "transportType": "localNetwork"
+        },
+        "deviceProperties": {
+          "name": "Idle iPad",
+          "osVersionNumber": "26.5"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000002B"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "paired",
+            "state": "disconnected",
+            "transportType": "localNetwork"
+          },
+          "hardware": {
+            "fidelity": "physical",
+            "osPlatform": "iOS",
+            "udid": "00000000-000000000000002B"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "26.5"
+            }
+          },
+          "state": {
+            "name": "Idle iPad"
+          }
+        }
+      },
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000003",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "unavailable"
+        },
+        "deviceProperties": {
+          "name": "Unplugged iPhone",
+          "osVersionNumber": "26.0"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000003C"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "paired",
+            "state": "unavailable"
+          },
+          "hardware": {
+            "fidelity": "physical",
+            "osPlatform": "iOS",
+            "udid": "00000000-000000000000003C"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "26.0"
+            }
+          },
+          "state": {
+            "name": "Unplugged iPhone"
+          }
+        }
+      },
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000004",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "unpaired",
+          "tunnelState": "connected",
+          "transportType": "wired"
+        },
+        "deviceProperties": {
+          "name": "New iPhone",
+          "osVersionNumber": "27.0"
+        },
+        "hardwareProperties": {
+          "platform": "iOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000004D"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "unpaired",
+            "state": "connected",
+            "transportType": "wired"
+          },
+          "hardware": {
+            "fidelity": "physical",
+            "osPlatform": "iOS",
+            "udid": "00000000-000000000000004D"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "27.0"
+            }
+          },
+          "state": {
+            "name": "New iPhone"
+          }
+        }
+      },
+      {
+        "identifier": "BBBBBBBB-0000-5000-8000-000000000005",
+        "visibilityClass": "default",
+        "connectionProperties": {
+          "pairingState": "paired",
+          "tunnelState": "connected",
+          "transportType": "wired"
+        },
+        "deviceProperties": {
+          "name": "Watch",
+          "osVersionNumber": "27.0"
+        },
+        "hardwareProperties": {
+          "platform": "watchOS",
+          "reality": "physical",
+          "udid": "00000000-000000000000005E"
+        },
+        "properties": {
+          "connection": {
+            "pairingState": "paired",
+            "state": "connected",
+            "transportType": "wired"
+          },
+          "hardware": {
+            "fidelity": "physical",
+            "osPlatform": "watchOS",
+            "udid": "00000000-000000000000005E"
+          },
+          "software": {
+            "osVersionNumber": {
+              "stringValue": "27.0"
+            }
+          },
+          "state": {
+            "name": "Watch"
+          }
+        }
+      }
+    ]
+  }
+}

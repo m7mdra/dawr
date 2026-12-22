@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(libs.sqlite.jdbc)
+    implementation(libs.serialization.json)
 
     testImplementation(kotlin("test"))
     testImplementation(platform(libs.junit.bom))

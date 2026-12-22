@@ -1,5 +1,8 @@
 package dawr.cli
 
+import dawr.core.Device
+import dawr.core.Lease
+import dawr.core.ListedDevice
 import dawr.core.Status
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
@@ -12,13 +15,39 @@ private val json = Json { namingStrategy = JsonNamingStrategy.SnakeCase }
 
 internal fun Status.toJson(): String = json.encodeToString(
     StatusJson(
-        devices = devices.map { DeviceJson(it.id, it.kind, it.nativeId, it.name, it.os, it.state) },
-        leases = leases.map {
-            LeaseJson(it.id, it.deviceId, it.owner, it.ownerKind, it.purpose, it.grantedAt, it.lastActivity, it.idleSecs, it.ending)
-        },
+        devices = devices.map(::deviceJson),
+        leases = leases.map(::leaseJson),
         queue = queue.map { TicketJson(it.id, it.owner, it.ownerKind, it.purpose, Json.parseToJsonElement(it.want), it.priority, it.createdAt) },
         events = events.map { EventJson(it.ts, it.type, it.deviceId, it.leaseId, it.ticketId, it.owner, it.detail) },
     ),
+)
+
+internal fun List<ListedDevice>.toJson(): String = json.encodeToString(
+    ListJson(
+        map { (device, lease) ->
+            ListedDeviceJson(device.id, device.kind.id, device.nativeId, device.name, device.os, device.state.id, lease?.let(::leaseJson))
+        },
+    ),
+)
+
+internal fun Device.toJson(): String = json.encodeToString(deviceJson(this))
+
+private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
+
+private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending) }
+
+@Serializable
+private data class ListJson(val devices: List<ListedDeviceJson>)
+
+@Serializable
+private data class ListedDeviceJson(
+    val id: String,
+    val kind: String,
+    val nativeId: String,
+    val name: String,
+    val os: String?,
+    val state: String,
+    val lease: LeaseJson?,
 )
 
 @Serializable

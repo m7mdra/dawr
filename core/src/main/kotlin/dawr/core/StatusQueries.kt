@@ -14,19 +14,19 @@ internal fun Connection.record(event: Event) = execute(
     event.ts, event.type, event.deviceId, event.leaseId, event.ticketId, event.owner, event.detail,
 )
 
-private fun devices(db: Connection) =
+internal fun devices(db: Connection) =
     db.query("SELECT id, kind, native_id, name, os, state FROM devices ORDER BY id") {
         Device(
             id = it.getString("id"),
-            kind = it.getString("kind"),
+            kind = DeviceKind.of(it.getString("kind")),
             nativeId = it.getString("native_id"),
             name = it.getString("name"),
             os = it.getString("os"),
-            state = it.getString("state"),
+            state = DeviceState.of(it.getString("state")),
         )
     }
 
-private fun activeLeases(db: Connection) =
+internal fun activeLeases(db: Connection) =
     db.query("SELECT * FROM leases WHERE ended_at IS NULL ORDER BY id") {
         Lease(
             id = it.getLong("id"),
