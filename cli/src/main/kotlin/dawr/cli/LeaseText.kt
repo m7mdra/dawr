@@ -3,10 +3,13 @@ package dawr.cli
 import dawr.core.ClaimResult
 import dawr.core.Device
 import dawr.core.DeviceState
+import dawr.core.Lease
 
 /** Only `claim` and `wait` print the secret of a [lease]. */
 internal fun useLine(lease: String, device: Device) =
     "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
+
+internal fun Lease.endForPeople(now: Long) = expiresAt?.let { "${duration(it - now)} left" } ?: "until released"
 
 /** What an agent reads when it gets a device. */
 internal fun ClaimResult.Granted.toText(): String {

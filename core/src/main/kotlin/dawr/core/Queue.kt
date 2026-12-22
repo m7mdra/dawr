@@ -16,7 +16,10 @@ sealed interface Turn {
     class Waiting(val position: Int, val first: Boolean, val leases: Set<Long>) : Turn
 }
 
-/** Gives each free device to the first ticket that it fits. [answered] holds the ids that the last look found. */
+/**
+ * Gives each free device to the first ticket that it fits. [answered] holds the ids that the last look found. An agent
+ * has to collect its lease, and a person has it at once.
+ */
 fun Ledger.grantQueue(answered: Set<String>, now: Long) {
     if (read { waitingTickets(it) }.isEmpty()) return
     write { db -> grantQueue(db, answered, now) }
@@ -26,10 +29,10 @@ internal fun grantQueue(db: Connection, answered: Set<String>, now: Long) = wait
     val device = Matches(db, Json.decodeFromString<Want>(ticket.want), answered).free ?: return@forEach
     val lease = db.query(
         """
-        INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, last_activity, idle_secs)
-        SELECT ?, owner, owner_kind, purpose, ?, ?, idle_secs FROM tickets WHERE id = ? RETURNING id
+        INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, confirmed_at, last_activity, idle_secs)
+        SELECT ?, owner, owner_kind, purpose, ?, iif(owner_kind = 'human', ?, NULL), ?, idle_secs FROM tickets WHERE id = ? RETURNING id
         """.trimIndent(),
-        device.id, now, now, ticket.id,
+        device.id, now, now, now, ticket.id,
     ) { it.getLong("id") }.single()
     db.execute("UPDATE tickets SET status = 'granted', lease_id = ? WHERE id = ?", lease, ticket.id)
     db.record(Event(now, "granted", device.id, lease, ticket.id, ticket.owner, ticket.purpose))

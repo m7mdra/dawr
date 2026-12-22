@@ -65,7 +65,7 @@ internal class Matches(db: Connection, want: Want, answered: Set<String>) {
     val free = devices.filter { it.id !in leases && usable(it, answered) }.minByOrNull { it.state != DeviceState.ONLINE }
 }
 
-private fun usable(device: Device, answered: Set<String>) = when (device.state) {
+internal fun usable(device: Device, answered: Set<String>) = when (device.state) {
     DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || device.id in answered
     else -> false
 }

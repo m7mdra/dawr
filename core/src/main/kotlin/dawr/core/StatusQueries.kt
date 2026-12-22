@@ -41,6 +41,7 @@ internal fun activeLeases(db: Connection) =
             confirmed = it.longOrNull("confirmed_at") != null,
             running = it.getBoolean("running"),
             boundPid = it.longOrNull("bound_pid"),
+            expiresAt = it.longOrNull("expires_at"),
         )
     }
 
@@ -58,7 +59,7 @@ internal fun ticket(row: ResultSet) = Ticket(
     createdAt = row.getLong("created_at"),
 )
 
-private fun lastEvents(db: Connection, limit: Int) =
+internal fun lastEvents(db: Connection, limit: Int) =
     db.query("SELECT * FROM events ORDER BY id DESC LIMIT ?", limit) {
         Event(
             ts = it.getLong("ts"),

@@ -223,7 +223,7 @@ class CliTest {
 
         val expected = """{"devices":[""" +
             """{"id":"android:avd:Pixel_7","kind":"android_emu","native_id":"emulator-5554","name":"Pixel_7","os":"Android 14","state":"online",""" +
-            """"lease":{"id":7,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":9280,"last_activity":9880,"idle_secs":1800,"ending":false,"confirmed":true,"running":false}},""" +
+            """"lease":{"id":7,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":9280,"last_activity":9880,"idle_secs":1800,"expires_at":null,"ending":false,"confirmed":true,"running":false}},""" +
             """{"id":"android:avd:Tablet","kind":"android_emu","native_id":"Tablet","name":"Tablet","os":null,"state":"shutdown","lease":null}]}""" + "\n"
 
         assertEquals(Run(0, expected, ""), dawr("list", "--json"))
@@ -325,7 +325,7 @@ class CliTest {
         now += 10
 
         assertEquals("""{"lease":"$key","device":{"id":"android:avd:Pixel_7","kind":"android_emu","native_id":"emulator-5554","name":"Pixel_7","os":"Android 14","state":"online"},"idle_secs":90}""" + "\n", claim)
-        assertEquals("""{"id":1,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":10000,"last_activity":10010,"idle_secs":90,"ending":false,"confirmed":true,"running":false}""" + "\n", dawr("renew", key, "--json").out)
+        assertEquals("""{"id":1,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":10000,"last_activity":10010,"idle_secs":90,"expires_at":null,"ending":false,"confirmed":true,"running":false}""" + "\n", dawr("renew", key, "--json").out)
         assertEquals("""{"id":1,"device_id":"android:avd:Pixel_7","end_reason":"released","ending":false}""" + "\n", dawr("release", key, "--json").out)
     }
 

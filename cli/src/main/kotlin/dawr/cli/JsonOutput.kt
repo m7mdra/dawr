@@ -46,7 +46,7 @@ internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(i
 
 private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
 
-private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending, confirmed, running) }
+private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, expiresAt, ending, confirmed, running) }
 
 @Serializable
 private data class GrantedJson(val lease: String, val device: DeviceJson, val idleSecs: Long)
@@ -102,6 +102,7 @@ private data class LeaseJson(
     val grantedAt: Long,
     val lastActivity: Long,
     val idleSecs: Long?,
+    val expiresAt: Long?,
     val ending: Boolean,
     val confirmed: Boolean,
     val running: Boolean,
