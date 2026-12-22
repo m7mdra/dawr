@@ -39,7 +39,9 @@ class GuardCommandTest {
 
     @Test
     fun `a command that is nested too deeply is blocked`() {
-        listOf("$(".repeat(100_000), "nohup ".repeat(100_000) + "adb shell").forEach { assertEquals(2, guard(hook("Bash", it)).first) }
+        listOf("$(", "(", "nohup ", "eval ").forEach {
+            assertEquals(2 to "This command is nested too deeply to check. Split it.\n", guard(hook("Bash", it.repeat(100_000) + "ls")), it)
+        }
     }
 
     @Test

@@ -262,8 +262,9 @@ class GuardTest {
     @Test
     fun `a long command ends quickly`() {
         assertTimeoutPreemptively(Duration.ofSeconds(5)) {
-            assertNotNull(denial("find . -exec ".repeat(200) + "adb shell"))
-            assertNull(denial("find . -exec ".repeat(200) + "ls"))
+            assertNotNull(denial("find . -exec ".repeat(50) + "adb shell"))
+            assertNull(denial("find . -exec ".repeat(50) + "ls"))
+            assertNull(denial("find . -exec ls {} \\; " + "-exec ls {} \\; ".repeat(20_000)))
             assertNull(denial("a=xx; " + "a=\$a\$a; ".repeat(200)))
             assertNull(denial("echo " + "adb ".repeat(100_000)))
             assertNotNull(denial("echo '" + "x".repeat(1_000_000) + "'; adb shell"))

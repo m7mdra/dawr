@@ -8,8 +8,8 @@ fun denial(command: String): String? {
     if (ledgerFolder.containsMatchIn(command)) return "The ledger is not for agents. Use the `dawr` commands, such as `dawr status`."
     return try {
         shellCommands(command).firstNotNullOfOrNull { it.firstCall(check = ::denial) }
-    } catch (_: StackOverflowError) {
-        "This command is nested too deeply to check. Split it."
+    } catch (tooDeep: NestedTooDeeplyException) {
+        tooDeep.message
     }
 }
 

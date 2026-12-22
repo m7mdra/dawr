@@ -18,6 +18,11 @@ internal class ShellCommand(val words: List<String>, private val source: ShellCo
 /** Every command that a shell would run for [text], also the ones inside `$(...)`, backquotes and brackets. */
 internal fun shellCommands(text: String): List<ShellCommand> = ShellReader(text).read()
 
+/** A command inside a command inside a command, and so on. Nobody writes that by hand. */
+internal class NestedTooDeeplyException : Exception("This command is nested too deeply to check. Split it.")
+
+internal const val DEEPEST = 60
+
 internal val assignment = Regex("([A-Za-z_][A-Za-z0-9_]*)\\+?=(.*)", RegexOption.DOT_MATCHES_ALL)
 internal val reserved = setOf("if", "then", "elif", "else", "while", "until", "do", "!", "{", "}")
 
@@ -50,6 +55,7 @@ private class ShellReader(private val text: String) {
     private val documents = mutableListOf<HereDocument>()
     private val values = mutableMapOf<String, String>()
     private var position = 0
+    private var depth = 0
 
     fun read(): List<ShellCommand> {
         readUntil(null)
@@ -67,6 +73,12 @@ private class ShellReader(private val text: String) {
 
     /** Reads commands up to [end], which is a closing bracket, or to the end of the text. */
     private fun readUntil(end: Char?) {
+        if (depth++ == DEEPEST) throw NestedTooDeeplyException()
+        readCommands(end)
+        depth--
+    }
+
+    private fun readCommands(end: Char?) {
         var part = Part()
         fun finish(keep: Boolean = true, pipe: Boolean = false) {
             endWord(part)

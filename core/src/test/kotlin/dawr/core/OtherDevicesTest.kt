@@ -80,6 +80,7 @@ class OtherDevicesTest {
             arrayOf("npm", "exec", "expo", "run:android", "--device", "emulator-5554"),
             arrayOf("npx", "expo@latest", "run:android"),
             arrayOf("npm", "start", "--", "--android"),
+            arrayOf("sh", "-c", "nohup ".repeat(1_000) + "ls"),
             arrayOf("npx", "expo", "start", "--android"),
             arrayOf("xcrun", "simctl", "install", "booted", "x.app"),
             arrayOf("xcrun", "simctl", "launch", "--console", "booted", "com.example"),

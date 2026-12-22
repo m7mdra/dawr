@@ -11,13 +11,14 @@ internal class ToolCall(val settings: List<String>, words: List<String>, val sho
 }
 
 /** The first answer of [check] for the programs that this command starts, the outer ones first. */
-internal fun <T : Any> ShellCommand.firstCall(launcher: List<String> = emptyList(), check: (ToolCall) -> T?): T? {
+internal fun <T : Any> ShellCommand.firstCall(launcher: List<String> = emptyList(), depth: Int = 0, check: (ToolCall) -> T?): T? {
+    if (depth == DEEPEST) throw NestedTooDeeplyException()
     val program = words.dropWhile { it in reserved || assignment.matches(it) }
     val settings = words.dropLast(program.size)
     // A variable can hold a tool with its options.
     val parts = program.take(1).flatMap { if (deviceTool(toolName(it)) == null) it.trim().split(blanks) else listOf(it) } + program.drop(1)
     val call = ToolCall(settings, parts, launcher + parts)
-    return check(call) ?: startedBy(call, input).firstNotNullOfOrNull { it.command.firstCall(it.launcher, check) }
+    return check(call) ?: startedBy(call, input).firstNotNullOfOrNull { it.command.firstCall(it.launcher, depth + 1, check) }
 }
 
 private val blanks = Regex("\\s+")
@@ -106,10 +107,13 @@ private fun startedByShell(args: List<String>, input: String?): List<Started> {
 }
 
 private fun startedByFind(args: List<String>): List<Started> {
-    val start = args.indexOfFirst { it in setOf("-exec", "-execdir", "-ok", "-okdir") }
-    if (start < 0) return emptyList()
-    val command = args.drop(start + 1).takeWhile { it != ";" && it != "+" }
-    return listOf(Started(ShellCommand(command))) + startedByFind(args.drop(start + 1 + command.size))
+    val rest = args.iterator()
+    return buildList {
+        while (rest.hasNext()) {
+            if (rest.next() !in setOf("-exec", "-execdir", "-ok", "-okdir")) continue
+            add(Started(ShellCommand(rest.asSequence().takeWhile { it != ";" && it != "+" }.toList())))
+        }
+    }
 }
 
 /** `perl -e 'alarm shift; exec @ARGV' 600 COMMAND` stands in for `timeout`, which macOS does not have. */

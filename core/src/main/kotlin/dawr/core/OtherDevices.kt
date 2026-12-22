@@ -2,7 +2,11 @@ package dawr.core
 
 /** Says why [command] would reach a device other than [mine], or returns null. */
 fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): String? =
-    namedDevice(command, mine, known) ?: adbChoice(command, mine) ?: ShellCommand(command).firstCall { freeChoice(it, mine, known) }
+    try {
+        namedDevice(command, mine, known) ?: adbChoice(command, mine) ?: ShellCommand(command).firstCall { freeChoice(it, mine, known) }
+    } catch (tooDeep: NestedTooDeeplyException) {
+        tooDeep.message
+    }
 
 /** Tools that take any device when nothing names one. */
 private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
