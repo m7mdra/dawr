@@ -1,0 +1,70 @@
+package dawr.core
+
+import java.sql.Connection
+import java.sql.ResultSet
+
+/** Devices, active leases, waiting tickets and the last [eventLimit] events. */
+fun Ledger.status(eventLimit: Int = 10): Status = read { db ->
+    Status(devices(db), activeLeases(db), waitingTickets(db), lastEvents(db, eventLimit))
+}
+
+/** Call it in the same transaction as the change it describes. */
+internal fun Connection.record(event: Event) = execute(
+    "INSERT INTO events(ts, type, device_id, lease_id, ticket_id, owner, detail) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    event.ts, event.type, event.deviceId, event.leaseId, event.ticketId, event.owner, event.detail,
+)
+
+private fun devices(db: Connection) =
+    db.query("SELECT id, kind, native_id, name, os, state FROM devices ORDER BY id") {
+        Device(
+            id = it.getString("id"),
+            kind = it.getString("kind"),
+            nativeId = it.getString("native_id"),
+            name = it.getString("name"),
+            os = it.getString("os"),
+            state = it.getString("state"),
+        )
+    }
+
+private fun activeLeases(db: Connection) =
+    db.query("SELECT * FROM leases WHERE ended_at IS NULL ORDER BY id") {
+        Lease(
+            id = it.getLong("id"),
+            deviceId = it.getString("device_id"),
+            owner = it.getString("owner"),
+            ownerKind = it.getString("owner_kind"),
+            purpose = it.getString("purpose"),
+            grantedAt = it.getLong("granted_at"),
+            lastActivity = it.getLong("last_activity"),
+            idleSecs = it.longOrNull("idle_secs"),
+            ending = it.longOrNull("ending_at") != null,
+        )
+    }
+
+private fun waitingTickets(db: Connection) =
+    db.query("SELECT * FROM tickets WHERE status = 'waiting' ORDER BY priority DESC, id") {
+        Ticket(
+            id = it.getLong("id"),
+            owner = it.getString("owner"),
+            ownerKind = it.getString("owner_kind"),
+            purpose = it.getString("purpose"),
+            want = it.getString("want"),
+            priority = it.getInt("priority"),
+            createdAt = it.getLong("created_at"),
+        )
+    }
+
+private fun lastEvents(db: Connection, limit: Int) =
+    db.query("SELECT * FROM events ORDER BY id DESC LIMIT ?", limit) {
+        Event(
+            ts = it.getLong("ts"),
+            type = it.getString("type"),
+            deviceId = it.getString("device_id"),
+            leaseId = it.longOrNull("lease_id"),
+            ticketId = it.longOrNull("ticket_id"),
+            owner = it.getString("owner"),
+            detail = it.getString("detail"),
+        )
+    }
+
+private fun ResultSet.longOrNull(column: String): Long? = getLong(column).takeUnless { wasNull() }
