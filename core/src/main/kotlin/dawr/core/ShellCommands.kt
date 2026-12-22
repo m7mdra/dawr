@@ -1,20 +1,41 @@
 package dawr.core
 
-/** One command of a shell line, without quotes and redirections. [input] is its here-document. */
-internal class ShellCommand(val words: List<String>) {
-    var input: String? = null
+/** One command of a shell line, without quotes and redirections. [source] is the command that a pipe reads from. */
+internal class ShellCommand(val words: List<String>, private val source: ShellCommand? = null) {
+    /** Its here-document. */
+    var document: String? = null
+
+    /** What it reads, as far as the text shows it. */
+    val input: String? get() = document ?: source?.output
+
+    private val output get() = when (words.first()) {
+        "echo", "printf" -> words.drop(1).joinToString(" ")
+        "cat" -> input
+        else -> null
+    }
 }
 
 /** Every command that a shell would run for [text], also the ones inside `$(...)`, backquotes and brackets. */
 internal fun shellCommands(text: String): List<ShellCommand> = ShellReader(text).read()
 
+internal val assignment = Regex("([A-Za-z_][A-Za-z0-9_]*)\\+?=(.*)", RegexOption.DOT_MATCHES_ALL)
+internal val reserved = setOf("if", "then", "elif", "else", "while", "until", "do", "!", "{", "}")
+
+/** They set variables. */
+internal val setters = setOf("export", "declare", "typeset", "readonly", "local")
+
+/** `$NAME`, `${NAME}` or `${NAME:-default}`. */
+private val variable = Regex("\\$(?:([A-Za-z_][A-Za-z0-9_]*)|\\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-=]([^}]*))?})")
+private const val LONGEST_VALUE = 1_000
+
 private class ShellReader(private val text: String) {
-    private class HereDocument(val end: String, val stripTabs: Boolean, val part: Part)
+    private class HereDocument(val end: String, val stripTabs: Boolean, val isText: Boolean, val part: Part)
 
     /** The command that is being read. */
-    private class Part {
+    private class Part(val source: ShellCommand? = null) {
         val words = mutableListOf<String>()
         var word: StringBuilder? = null
+        var quoted = false
         var next = Next.WORD
         var command: ShellCommand? = null
 
@@ -27,10 +48,18 @@ private class ShellReader(private val text: String) {
 
     private val commands = mutableListOf<ShellCommand>()
     private val documents = mutableListOf<HereDocument>()
+    private val values = mutableMapOf<String, String>()
     private var position = 0
 
     fun read(): List<ShellCommand> {
         readUntil(null)
+        return commands
+    }
+
+    /** Only what `$(...)` and backquotes run, as in a here-document. */
+    fun readSubstitutions(): List<ShellCommand> {
+        val ignored = Part()
+        while (position < text.length) if (text[position] == '\\') position += 2 else if (!readSubstitution(ignored)) position++
         return commands
     }
 
@@ -39,10 +68,10 @@ private class ShellReader(private val text: String) {
     /** Reads commands up to [end], which is a closing bracket, or to the end of the text. */
     private fun readUntil(end: Char?) {
         var part = Part()
-        fun finish(keep: Boolean = true) {
+        fun finish(keep: Boolean = true, pipe: Boolean = false) {
             endWord(part)
-            if (keep && part.words.isNotEmpty()) commands += ShellCommand(part.words).also { part.command = it }
-            part = Part()
+            if (keep && part.words.isNotEmpty()) commands += command(part).also { part.command = it }
+            part = Part(part.command.takeIf { pipe })
         }
         while (position < text.length) {
             val char = text[position]
@@ -61,7 +90,15 @@ private class ShellReader(private val text: String) {
                     endWord(part)
                 }
                 char == '#' && part.word == null -> position = text.indexOf('\n', position).takeIf { it >= 0 } ?: text.length
-                char == ';' || char == '|' -> {
+                startsWith("||") -> {
+                    position += 2
+                    finish()
+                }
+                char == '|' -> {
+                    position += if (startsWith("|&")) 2 else 1
+                    finish(pipe = true)
+                }
+                char == ';' -> {
                     position++
                     finish()
                 }
@@ -76,6 +113,7 @@ private class ShellReader(private val text: String) {
                     readUntil(')')
                 }
                 char == '<' || char == '>' -> redirect(part)
+                startsWith("((") && sumEnd(position) != null -> position = sumEnd(position)!!
                 char == '(' -> {
                     position++
                     finish()
@@ -92,14 +130,28 @@ private class ShellReader(private val text: String) {
         finish()
     }
 
+    /** Puts in the values that the text itself gives to variables, and remembers the ones that this command sets. */
+    private fun command(part: Part): ShellCommand {
+        val words = part.words.map { word ->
+            variable.replace(word) { match -> values[match.groupValues[1] + match.groupValues[2]] ?: match.groups[3]?.value ?: match.value }
+        }
+        val settings = words.dropWhile { it in reserved || it in setters }
+        if (settings.all(assignment::matches)) {
+            settings.mapNotNull(assignment::matchEntire).filter { it.groupValues[2].length <= LONGEST_VALUE }.forEach { values[it.groupValues[1]] = it.groupValues[2] }
+        }
+        return ShellCommand(words, part.source)
+    }
+
     private fun endWord(part: Part) {
         val word = part.word?.toString() ?: return
+        val quoted = part.quoted
         part.word = null
+        part.quoted = false
         when (part.next) {
             Next.WORD -> part.words += word
             Next.FILE -> Unit
-            Next.DOCUMENT -> documents += HereDocument(word, stripTabs = false, part)
-            Next.INDENTED_DOCUMENT -> documents += HereDocument(word, stripTabs = true, part)
+            Next.DOCUMENT -> documents += HereDocument(word, stripTabs = false, quoted, part)
+            Next.INDENTED_DOCUMENT -> documents += HereDocument(word, stripTabs = true, quoted, part)
         }
         part.next = Next.WORD
     }
@@ -127,7 +179,8 @@ private class ShellReader(private val text: String) {
                 if (line == document.end) break
                 body.append(line).append('\n')
             }
-            document.part.command?.input = body.toString()
+            document.part.command?.document = body.toString()
+            if (!document.isText) commands += ShellReader(body.toString()).readSubstitutions()
         }
         documents.clear()
     }
@@ -135,7 +188,17 @@ private class ShellReader(private val text: String) {
     /** Reads one character, one quoted text or one `$(...)` of a word. */
     private fun readPart(part: Part) {
         val char = text[position]
+        if (char in "\\'\"") part.quoted = true
         when {
+            startsWith("$'") -> {
+                position += 2
+                part.word = part.word ?: StringBuilder()
+                while (position < text.length && text[position] != '\'') {
+                    if (text[position] == '\\') position++
+                    text.getOrNull(position++)?.let(part::add)
+                }
+                position++
+            }
             char == '\\' -> {
                 val escaped = text.getOrNull(position + 1)
                 position += 2
@@ -165,12 +228,22 @@ private class ShellReader(private val text: String) {
         position++
     }
 
+    /** Where the `((...))` at [start] ends, or null when the brackets are two shells. */
+    private fun sumEnd(start: Int): Int? {
+        var open = 0
+        for (index in start until text.length) when (text[index]) {
+            '(' -> open++
+            ')' -> if (--open == 1) return (index + 2).takeIf { text.getOrNull(index + 1) == ')' }
+        }
+        return null
+    }
+
     /** Reads the commands of a `$(...)` or of backquotes. False when there is none here. */
     private fun readSubstitution(part: Part): Boolean {
         when {
-            startsWith("$((") -> {
+            startsWith("$((") && sumEnd(position + 1) != null -> {
                 part.add('0')
-                position = text.indexOf("))", position).takeIf { it >= 0 }?.plus(2) ?: text.length
+                position = sumEnd(position + 1)!!
             }
             startsWith("$(") -> {
                 part.add('$')

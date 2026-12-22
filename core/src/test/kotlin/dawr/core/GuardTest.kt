@@ -1,5 +1,7 @@
 package dawr.core
 
+import org.junit.jupiter.api.assertTimeoutPreemptively
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -102,6 +104,171 @@ class GuardTest {
         "watch -n 5 adb shell dumpsys battery",
         "xargs -n 1 adb install",
     ) { command -> assertNotNull(denial(command)) }
+
+    @Test
+    fun `a wrapper is checked by the program that it starts`() {
+        check(
+            "sudo -u git adb shell",
+            "sudo FOO=1 adb shell",
+            "timeout -k 5 -s KILL 30 adb shell",
+            "nice -n 10 adb shell",
+            "nice -10 adb shell",
+            "env -u A -i B=1 adb shell",
+            "stdbuf -oL adb logcat",
+            "stdbuf -o L adb logcat",
+            "caffeinate -i -t 60 adb shell",
+            "xargs -I {} -P 4 adb -s {} shell",
+            "watch -n 5 'adb shell dumpsys battery | head'",
+            "parallel -j 2 'adb -s {} install app.apk' ::: A B",
+            "parallel ::: 'adb shell'",
+            "script -q /dev/null adb logcat",
+            "arch -arm64 adb shell",
+            "perl -e 'alarm shift; exec @ARGV' 600 ./gradlew connectedCheck",
+            "sudo nice -n 5 timeout 30 adb shell",
+            "trap 'adb shell am force-stop app' EXIT",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "timeout 300 brew install scrcpy",
+            "sudo cp build/adb /usr/local/bin/",
+            "sudo rm -rf /opt/scrcpy",
+            "time sdkmanager --install emulator platform-tools",
+            "timeout 60 pytest tests/maestro",
+            "sudo -u adb ls",
+            "watch -n 5 'ls adb'",
+            "perl -e 'print 1' adb shell",
+            "perl script.pl adb shell",
+            "script -q log.txt ls adb",
+            "timeout 5",
+            "sudo -u",
+            "trap - EXIT",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `a tool in a variable is found`() {
+        check(
+            "ADB=~/sdk/platform-tools/adb; \$ADB install app.apk",
+            "ADB=~/sdk/platform-tools/adb\n\"\$ADB\" install app.apk",
+            "ADB=adb && \${ADB} shell",
+            "export ADB=adb; timeout 30 \$ADB shell",
+            "ADB='/Users/me/My SDK/adb'; \"\$ADB\" shell",
+            "ADB=\"adb -s PHONE\"; \$ADB shell",
+            "SDK=/opt/sdk; ADB=\$SDK/platform-tools/adb; \$ADB shell",
+            "\${ADB:-adb} shell",
+            "\$ADB shell",
+            "RUN='npx expo run:ios'; \$RUN",
+            "C='adb shell ls'; bash -c \"\$C\"",
+            "if true; then A=adb; fi; \$A shell",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "ADB=adb; echo \$ADB shell",
+            "ADB=adb; \$ADB devices",
+            "MESSAGE='adb install'; git commit -m \"\$MESSAGE\"",
+            "\$EDITOR adb",
+            "x=1; \$x",
+            "\$HOME/bin/tool adb",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `a here-document runs its substitutions unless its end is quoted`() {
+        check(
+            "cat > report.md <<EOF\nDevice: \$(adb shell getprop ro.product.model)\nEOF",
+            "cat > report.md <<EOF\nIt's `adb shell getprop`\nEOF",
+            "cat <<-EOF\n\t\"\$(adb shell)\n\tEOF",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "cat > report.md <<'EOF'\nDevice: \$(adb shell getprop ro.product.model)\nEOF",
+            "cat > report.md <<\"EOF\"\n`adb shell`\nEOF",
+            "cat > report.md <<\\EOF\n`adb shell`\nEOF",
+            "cat > report.md <<EOF\nRun \\\$(adb shell) or \\`adb shell\\`\nEOF",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `quotes and brackets do not hide the next command`() {
+        check(
+            "git commit -m \$'it\\'s done' && adb install app.apk",
+            "echo \$'a\\\\' ; adb shell",
+            "if (( i << 2 )); then ls; fi\nadb shell",
+            "echo \$(( (1 + 2) * (3) )); adb shell",
+            "((adb shell) && (ls))",
+            "echo \$((adb shell) | cat)",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "echo \$'it\\'s; adb shell'",
+            "(( adb = 1 )); ls",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `a shell is checked by the script that the text shows`() {
+        check(
+            "sh ./gradlew connectedDebugAndroidTest",
+            "bash gradlew installDebug",
+            "bash -x -o pipefail ./gradlew installDebug",
+            "echo 'adb shell ls' | sh",
+            "printf 'adb shell\\n' | bash -s",
+            "cat <<'EOF' | bash\nadb shell\nEOF",
+            "cat <<EOF | sudo bash -x\nadb shell\nEOF",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "sh ./gradlew assembleDebug",
+            "bash ./run.sh adb shell",
+            "echo 'adb shell ls' | cat",
+            "echo 'adb shell ls' || sh",
+            "cat script.sh | bash",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `an app run is found with a version, a scope, a workspace and through a script`() {
+        check(
+            "npx expo@latest run:android",
+            "npx -y expo@54 run:ios",
+            "npx react-native@latest run-ios",
+            "pnpm dlx expo@latest run:ios",
+            "npx @expo/cli run:ios",
+            "npx @expo/cli@54.0.1 run:ios",
+            "npx @react-native-community/cli@latest run-android",
+            "/opt/openjdk@21/bin/adb shell",
+            "yarn workspace app ios",
+            "npm start -- --android",
+            "npm run start -- --ios",
+            "yarn start --android",
+            "npm exec expo run:ios",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "npx create-expo-app@latest app",
+            "npx @scope/adb-docs build",
+            "npm start",
+            "yarn start -i",
+            "yarn workspace ios build",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `short forms use a device, and questions about them do not`() {
+        check("./gradlew cAT", "./gradlew :app:cDAT", "./gradlew iD", "flutter test -dSERIAL") { command -> assertNotNull(denial(command)) }
+        check(
+            "./gradlew help --task connectedCheck",
+            "./gradlew connectedCheck --dry-run",
+            "./gradlew -m installDebug",
+            "dawr add --help",
+            "flutter run -dchrome",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
+    fun `a long command ends quickly`() {
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertNotNull(denial("find . -exec ".repeat(200) + "adb shell"))
+            assertNull(denial("find . -exec ".repeat(200) + "ls"))
+            assertNull(denial("a=xx; " + "a=\$a\$a; ".repeat(200)))
+            assertNull(denial("echo " + "adb ".repeat(100_000)))
+            assertNotNull(denial("echo '" + "x".repeat(1_000_000) + "'; adb shell"))
+        }
+    }
 
     @Test
     fun `other commands pass`() = check(

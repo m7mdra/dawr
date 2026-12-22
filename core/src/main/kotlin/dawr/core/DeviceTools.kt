@@ -25,7 +25,7 @@ private val deviceTools = mapOf(
 internal fun simctlWords(args: List<String>) = plainWords(args, setOf("--set"))
 
 private fun flutterUsesDevice(args: List<String>): Boolean {
-    val device = optionValue(args, setOf("-d", "--device-id"))
+    val device = optionValue(args, setOf("-d", "--device-id")) ?: args.firstOrNull { it.startsWith("-d") && it != "-d" }?.drop(2)
     // A browser belongs to nobody.
     if (args.any { it == "--help" || it == "-h" } || device in setOf("chrome", "edge", "web-server")) return false
     return when (firstWord(args, setOf("-d", "--device-id"))) {
@@ -46,9 +46,16 @@ private val installTask = Regex("(un)?install[A-Z].*")
 private val installsNoApp = Regex("install(.*Dist|.*Hooks?)")
 private val buildsOnly = Regex("(assemble|compile|bundle|package|lint|process|merge|generate).*")
 
-private fun hasDeviceTask(args: List<String>) = plainWords(args, gradleOptions).map { it.substringAfterLast(':') }.any { task ->
-    task.startsWith("connected") || installTask.matches(task) && !installsNoApp.matches(task) || task.endsWith("AndroidTest") && !buildsOnly.matches(task)
+/** Gradle takes the first letters of a task as well, and these are the ones in use. */
+private val shortTasks = setOf("cAT", "cDAT", "iD", "iDAT", "iR")
+
+private fun hasDeviceTask(args: List<String>): Boolean {
+    val tasks = plainWords(args, gradleOptions).map { it.substringAfterLast(':') }
+    return args.none { it == "--dry-run" || it == "-m" } && tasks.firstOrNull() != "help" && tasks.any(::usesDevice)
 }
+
+private fun usesDevice(task: String) =
+    task.startsWith("connected") || task in shortTasks || installTask.matches(task) && !installsNoApp.matches(task) || task.endsWith("AndroidTest") && !buildsOnly.matches(task)
 
 /** A React Native or Expo command that starts an app. Without a named device it takes any, and Expo's dev server cannot name one. */
 internal class AppRun(val platform: String, val canName: Boolean = true)
@@ -68,21 +75,33 @@ internal fun appRun(call: ToolCall): AppRun? {
             "run:android" -> AppRun("android")
             // This only builds.
             "run:ios" -> AppRun("ios").takeIf { optionValue(args, appDeviceOptions) != "generic" }
-            null, "start" -> when {
-                args.any { it == "--android" || it == "-a" } -> AppRun("android", canName = false)
-                args.any { it == "--ios" || it == "-i" } -> AppRun("ios", canName = false)
-                else -> null
-            }
+            null, "start" -> serverStart(args, android = setOf("--android", "-a"), ios = setOf("--ios", "-i"))
             else -> null
         }
-        "npm" -> plainWords(args, packageOptions).takeIf { it.firstOrNull() in setOf("run", "run-script") }?.getOrNull(1)?.let(::appScript)
-        "pnpm", "yarn", "bun" -> plainWords(args, packageOptions).let { if (it.firstOrNull() == "run") it.drop(1) else it }.firstOrNull()?.let(::appScript)
+        "npm", "pnpm", "yarn", "bun" -> appScript(plainWords(args, packageOptions), appOptions(call))
         else -> null
     }
 }
 
+/** The options that reach the app's tool. */
+internal fun appOptions(call: ToolCall) = if (call.tool == "npm") npmWords(call.args) else call.args
+
+private fun serverStart(options: List<String>, android: Set<String>, ios: Set<String>) = when {
+    options.any { it in android } -> AppRun("android", canName = false)
+    options.any { it in ios } -> AppRun("ios", canName = false)
+    else -> null
+}
+
 /** The names that React Native and Expo give to the scripts of a new project. */
-private fun appScript(name: String) = if (name == "android" || name == "ios") AppRun(name) else null
+private fun appScript(words: List<String>, options: List<String>): AppRun? {
+    val command = if (words.firstOrNull() == "workspace") words.drop(2) else words
+    val name = if (command.firstOrNull() in setOf("run", "run-script")) command.getOrNull(1) else command.firstOrNull()
+    return when (name) {
+        "android", "ios" -> AppRun(name)
+        "start" -> serverStart(options, android = setOf("--android"), ios = setOf("--ios"))
+        else -> null
+    }
+}
 
 internal const val HOW_TO_NAME = "with `--device {device}`, or with `--udid {device}` for React Native on iOS."
 

@@ -38,6 +38,11 @@ class GuardCommandTest {
     }
 
     @Test
+    fun `a command that is nested too deeply is blocked`() {
+        listOf("$(".repeat(100_000), "nohup ".repeat(100_000) + "adb shell").forEach { assertEquals(2, guard(hook("Bash", it)).first) }
+    }
+
+    @Test
     fun `the settings run this dawr by its full path`() {
         assertEquals(
             """
@@ -45,7 +50,7 @@ class GuardCommandTest {
               "hooks": {
                 "PreToolUse": [
                   {
-                    "matcher": "Bash",
+                    "matcher": "Bash|Monitor",
                     "hooks": [
                       {
                         "type": "command",

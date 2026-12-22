@@ -75,6 +75,11 @@ class OtherDevicesTest {
             arrayOf("sh", "-c", "cd app && npx expo run:android"),
             arrayOf("npm", "run", "android"),
             arrayOf("yarn", "android"),
+            arrayOf("npm", "run", "android", "--device", "emulator-5554"),
+            arrayOf("npm", "run", "android", "--device=emulator-5554"),
+            arrayOf("npm", "exec", "expo", "run:android", "--device", "emulator-5554"),
+            arrayOf("npx", "expo@latest", "run:android"),
+            arrayOf("npm", "start", "--", "--android"),
             arrayOf("npx", "expo", "start", "--android"),
             arrayOf("xcrun", "simctl", "install", "booted", "x.app"),
             arrayOf("xcrun", "simctl", "launch", "--console", "booted", "com.example"),
@@ -92,6 +97,10 @@ class OtherDevicesTest {
             arrayOf("npx", "expo", "run:android", "-d", "emulator-5554"),
             arrayOf("npm", "run", "android", "--", "--device", "emulator-5554"),
             arrayOf("sh", "-c", "npx expo run:android --device \"\$ANDROID_SERIAL\""),
+            arrayOf("npm", "exec", "--", "expo", "run:android", "--device", "emulator-5554"),
+            arrayOf("npm", "exec", "expo", "--", "run:android", "--device", "emulator-5554"),
+            arrayOf("npx", "expo@latest", "run:android", "--device", "emulator-5554"),
+            arrayOf("yarn", "android", "--device", "emulator-5554"),
             arrayOf("npx", "expo", "start"),
             arrayOf("npm", "run", "build"),
             arrayOf("xcrun", "simctl", "list", "devices", "booted"),
@@ -108,6 +117,17 @@ class OtherDevicesTest {
         listOf(arrayOf("react-native", "run-ios", "--udid", udid), arrayOf("expo", "run:ios", "--device", udid.lowercase()))
             .forEach { assertNull(otherDeviceIn(it.toList(), simulator, known), it.joinToString(" ")) }
         assertNotNull(otherDeviceIn(listOf("react-native", "run-ios"), simulator, known))
+    }
+
+    @Test
+    fun `another simulator is refused by its name as well`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        val other = simulator.copy(id = "ios:B1", nativeId = "B1", name = "iPhone 16")
+        fun boot(target: String) = otherDeviceIn(listOf("xcrun", "simctl", "boot", target), simulator, known + other)
+
+        assertEquals("`iPhone 16` is another simulator. Name the leased one with {device}.", boot("iPhone 16"))
+        assertNull(boot(udid))
+        assertNull(boot(simulator.name))
     }
 
     @Test

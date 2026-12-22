@@ -2,13 +2,13 @@ package dawr.core
 
 /** Says why [command] would reach a device other than [mine], or returns null. */
 fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): String? =
-    namedDevice(command, mine, known) ?: adbChoice(command, mine) ?: ShellCommand(command).firstCall { freeChoice(it, mine) }
+    namedDevice(command, mine, known) ?: adbChoice(command, mine) ?: ShellCommand(command).firstCall { freeChoice(it, mine, known) }
 
 /** Tools that take any device when nothing names one. */
-private fun freeChoice(call: ToolCall, mine: Device): String? {
-    if (call.tool == "simctl") return simulatorChoice(call.args)
+private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
+    if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     val run = appRun(call) ?: return null
-    val device = optionValue(call.args, appDeviceOptions)
+    val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
         !run.canName -> cannotName(call, run)
         device != null && (device.equals(mine.nativeId, ignoreCase = true) || device.startsWith("$")) -> null
@@ -16,12 +16,13 @@ private fun freeChoice(call: ToolCall, mine: Device): String? {
     }
 }
 
-private fun simulatorChoice(args: List<String>): String? {
+private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device>): String? {
     val (command, target) = simctlWords(args).let { it.firstOrNull() to it.getOrNull(1) }
     return when {
         command == "list" -> null
         target == "booted" -> "`booted` can be another simulator. Name the leased one with {device}."
         target == "all" -> "`simctl $command all` reaches every simulator. Name the leased one with {device}."
+        target != mine.name && known.any { it.kind == DeviceKind.IOS_SIM && it.name == target } -> "`$target` is another simulator. Name the leased one with {device}."
         else -> null
     }
 }

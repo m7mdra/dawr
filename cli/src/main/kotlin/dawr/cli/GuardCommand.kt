@@ -47,7 +47,7 @@ internal fun hookConfig(launcher: String): String {
         putJsonObject("hooks") {
             putJsonArray("PreToolUse") {
                 addJsonObject {
-                    put("matcher", "Bash")
+                    put("matcher", "Bash|Monitor")
                     putJsonArray("hooks") {
                         addJsonObject {
                             put("type", "command")

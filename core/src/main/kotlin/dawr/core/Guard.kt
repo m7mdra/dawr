@@ -6,20 +6,23 @@ package dawr.core
  */
 fun denial(command: String): String? {
     if (ledgerFolder.containsMatchIn(command)) return "The ledger is not for agents. Use the `dawr` commands, such as `dawr status`."
-    return shellCommands(command).firstNotNullOfOrNull { it.firstCall(check = ::denial) }
+    return try {
+        shellCommands(command).firstNotNullOfOrNull { it.firstCall(check = ::denial) }
+    } catch (_: StackOverflowError) {
+        "This command is nested too deeply to check. Split it."
+    }
 }
 
 private val ledgerFolder = Regex("(?<![\\w.-])\\.dawr(?![\\w.-])")
-private val setters = setOf("export", "declare", "typeset", "readonly", "local")
 private val questions = setOf("--version", "-version", "version", "--help", "-help", "-h", "help")
 
 private fun denial(call: ToolCall): String? {
     val tool = call.tool
-    if (call.settings.any(::setsHome) || (tool in setters || tool in wrappers) && call.args.any(::setsHome)) {
+    if (call.settings.any(::setsHome) || tool != null && (tool in setters || isWrapper(tool)) && call.args.any(::setsHome)) {
         return "Do not set DAWR_HOME. It opens another ledger, where the leases of other agents do not show."
     }
     if (tool == null || call.args.size == 1 && call.args.single() in questions) return null
-    if (tool == "dawr") return "`dawr add` is for people. Ask your user to register the device.".takeIf { firstWord(call.args) == "add" }
+    if (tool == "dawr") return "`dawr add` is for people. Ask your user to register the device.".takeIf { firstWord(call.args) == "add" && "--help" !in call.args }
     val run = appRun(call)
     return when {
         run?.canName == false -> cannotName(call, run)

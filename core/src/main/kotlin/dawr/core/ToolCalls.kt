@@ -13,27 +13,56 @@ internal class ToolCall(val settings: List<String>, words: List<String>, val sho
 /** The first answer of [check] for the programs that this command starts, the outer ones first. */
 internal fun <T : Any> ShellCommand.firstCall(launcher: List<String> = emptyList(), check: (ToolCall) -> T?): T? {
     val program = words.dropWhile { it in reserved || assignment.matches(it) }
-    val call = ToolCall(words.dropLast(program.size), program, launcher + program)
-    return check(call) ?: startedBy(call, input).firstNotNullOfOrNull { it.firstCall(launcherOf(call, it), check) }
+    val settings = words.dropLast(program.size)
+    // A variable can hold a tool with its options.
+    val parts = program.take(1).flatMap { if (deviceTool(toolName(it)) == null) it.trim().split(blanks) else listOf(it) } + program.drop(1)
+    val call = ToolCall(settings, parts, launcher + parts)
+    return check(call) ?: startedBy(call, input).firstNotNullOfOrNull { it.command.firstCall(it.launcher, check) }
 }
 
-private val assignment = Regex("[A-Za-z_][A-Za-z0-9_]*\\+?=.*", RegexOption.DOT_MATCHES_ALL)
-private val reserved = setOf("if", "then", "elif", "else", "while", "until", "do", "!", "{", "}")
+private val blanks = Regex("\\s+")
 private val shells = setOf("sh", "bash", "zsh", "dash", "ksh")
 
 /** These run a tool of the project or of Xcode, which often is not on PATH. */
 private val launchers = setOf("xcrun", "fvm", "npx", "bunx", "npm", "pnpm", "yarn", "bun")
 
-/** These run any command that follows their options. */
-internal val wrappers = setOf(
-    "env", "command", "exec", "nohup", "time", "sudo", "nice", "timeout", "gtimeout", "xargs", "parallel", "watch", "caffeinate", "stdbuf",
+/** Runs the command that follows its options. [withValue] take the next word, and [operands] words come in front of the command. */
+private class Wrapper(val withValue: Set<String> = emptySet(), val operands: Int = 0, val joinsWords: Boolean = false)
+
+private val wrappers = mapOf(
+    "env" to Wrapper(setOf("-u", "--unset", "-C", "--chdir", "-P")),
+    "command" to Wrapper(),
+    "exec" to Wrapper(setOf("-a")),
+    "nohup" to Wrapper(),
+    "setsid" to Wrapper(),
+    "arch" to Wrapper(),
+    "caffeinate" to Wrapper(setOf("-t", "-w")),
+    "stdbuf" to Wrapper(setOf("-i", "-o", "-e")),
+    "time" to Wrapper(setOf("-f", "--format", "-o", "--output")),
+    "nice" to Wrapper(setOf("-n", "--adjustment")),
+    "sudo" to Wrapper(setOf("-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "-D", "--chdir", "-R", "-T", "-U", "-r", "-t")),
+    "timeout" to Wrapper(setOf("-s", "--signal", "-k", "--kill-after"), operands = 1),
+    "gtimeout" to Wrapper(setOf("-s", "--signal", "-k", "--kill-after"), operands = 1),
+    "script" to Wrapper(setOf("-t", "-T"), operands = 1),
+    "xargs" to Wrapper(setOf("-I", "-J", "-R", "-S", "-n", "--max-args", "-P", "--max-procs", "-L", "-s", "--max-chars", "-E", "-d", "--delimiter", "-a", "--arg-file")),
+    "parallel" to Wrapper(setOf("-j", "--jobs", "-a", "--arg-file", "-C", "--colsep", "-I", "-n", "-N", "-L", "-P", "-S") + setOf("--joblog", "--results", "--timeout", "--delay", "--retries"), joinsWords = true),
+    "watch" to Wrapper(setOf("-n", "--interval"), joinsWords = true),
 )
 
-/** After one of these words in a wrapper, the name of a tool is only text. */
-private val readers = setOf("grep", "egrep", "fgrep", "rg", "ag", "sed", "awk", "cat", "echo", "printf", "ls", "head", "tail", "which", "git")
+internal fun isWrapper(tool: String) = tool in wrappers
 
-/** Without the folder and the ending of a program. */
-internal fun toolName(word: String) = word.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".exe").removeSuffix(".bat")
+/** npm packages with another name than their tool. */
+private val packages = mapOf("@expo/cli" to "expo", "@react-native-community/cli" to "react-native")
+
+/** Without the folder, the version of a package and the ending of a program. A variable without a known value goes by its name. */
+internal fun toolName(word: String): String {
+    unknownVariable.matchEntire(word)?.let { return it.groupValues[1].lowercase() }
+    packages[word.take(1) + word.drop(1).substringBefore('@')]?.let { return it }
+    val name = word.substringAfterLast('/').substringAfterLast('\\')
+    return (name.take(1) + name.drop(1).substringBefore('@')).removeSuffix(".exe").removeSuffix(".bat")
+}
+
+private val unknownVariable = Regex("\\$\\{?([A-Za-z_]+)}?")
 
 /** The first argument that is no option. The options in [withValue] take the word after them. */
 internal fun firstWord(args: List<String>, withValue: Set<String> = emptySet()): String? = plainWords(args, withValue).firstOrNull()
@@ -43,47 +72,75 @@ internal fun plainWords(args: List<String>, withValue: Set<String>) = plainIndic
 private fun plainIndices(args: List<String>, withValue: Set<String>) =
     args.indices.filter { !args[it].startsWith("-") && args.getOrNull(it - 1) !in withValue }
 
-private fun startedBy(call: ToolCall, input: String?): List<ShellCommand> {
+/** npm takes the options in front of `--` for itself and passes on the rest. */
+internal fun npmWords(args: List<String>) = plainWords(args.takeWhile { it != "--" }, packageOptions) + args.dropWhile { it != "--" }.drop(1)
+
+/** A command inside another one. [launcher] is what it needs in front. */
+private class Started(val command: ShellCommand, val launcher: List<String> = emptyList())
+
+private fun startedBy(call: ToolCall, input: String?): List<Started> {
     val args = call.args
     return when (val tool = call.tool) {
         null -> emptyList()
-        in shells -> shellCommands(shellScript(args, input).orEmpty())
-        "eval" -> shellCommands(args.joinToString(" "))
-        "find" -> args.indices.filter { args[it] in setOf("-exec", "-execdir", "-ok", "-okdir") }.map { ShellCommand(args.drop(it + 1)) }
-        in launchers -> listOfNotNull(launched(tool, args)?.let { ShellCommand(args.drop(it)) })
-        in wrappers -> listOfNotNull(wrapped(tool, args)?.let { start -> ShellCommand(args.drop(start)).also { it.input = input } })
+        in shells -> startedByShell(args, input)
+        "eval" -> started(args.joinToString(" "))
+        "trap" -> started(args.firstOrNull().orEmpty())
+        "find" -> startedByFind(args)
+        "perl" -> listOfNotNull(startedByPerl(args))
+        in launchers -> listOfNotNull(launched(tool, call))
+        in wrappers -> wrapped(tool, args, input)
         else -> emptyList()
     }
 }
 
-private fun launcherOf(call: ToolCall, started: ShellCommand) = if (call.tool in launchers) call.shown.dropLast(started.words.size) else emptyList()
+private fun started(script: String) = shellCommands(script).map { Started(it) }
 
-private fun shellScript(args: List<String>, input: String?): String? {
+private val shellOptions = setOf("-o", "+o", "-O", "+O", "--rcfile", "--init-file")
+
+private fun startedByShell(args: List<String>, input: String?): List<Started> {
     val script = args.indexOfFirst { it.startsWith("-") && !it.startsWith("--") && it.endsWith("c") }
+    if (script >= 0) return started(args.getOrNull(script + 1).orEmpty())
     // With a file as its argument a shell does not read its input.
-    return if (script >= 0) args.getOrNull(script + 1) else input.takeIf { args.all { it.startsWith("-") } }
+    val file = plainIndices(args, shellOptions).firstOrNull() ?: return started(input.orEmpty())
+    return if (deviceTool(toolName(args[file])) == null) emptyList() else listOf(Started(ShellCommand(args.drop(file))))
+}
+
+private fun startedByFind(args: List<String>): List<Started> {
+    val start = args.indexOfFirst { it in setOf("-exec", "-execdir", "-ok", "-okdir") }
+    if (start < 0) return emptyList()
+    val command = args.drop(start + 1).takeWhile { it != ";" && it != "+" }
+    return listOf(Started(ShellCommand(command))) + startedByFind(args.drop(start + 1 + command.size))
+}
+
+/** `perl -e 'alarm shift; exec @ARGV' 600 COMMAND` stands in for `timeout`, which macOS does not have. */
+private fun startedByPerl(args: List<String>): Started? {
+    val script = args.indexOf("-e") + 1
+    if (script == 0 || "exec" !in args.getOrNull(script).orEmpty()) return null
+    return Started(ShellCommand(args.drop(script + 1).dropWhile { word -> word.all { it.isDigit() } }))
 }
 
 private val xcrunOptions = setOf("--sdk", "-sdk", "--toolchain", "-toolchain")
 internal val packageOptions = setOf("-p", "--package", "--filter", "-F", "-w", "--workspace", "--cwd", "--prefix", "-C", "--dir")
 
-/** Where in [args] the tool of a launcher starts. */
-private fun launched(launcher: String, args: List<String>): Int? {
+private fun launched(launcher: String, call: ToolCall): Started? {
+    val args = call.args
+    if (launcher == "npm") return npmWords(args).takeIf { it.firstOrNull() in setOf("exec", "x") }?.let { Started(ShellCommand(it.drop(1)), listOf("npm", "exec", "--")) }
     val plain = plainIndices(args, if (launcher == "xcrun") xcrunOptions else packageOptions)
     val first = plain.firstOrNull() ?: return null
-    return when (launcher) {
+    val start = when (launcher) {
         "xcrun" -> first.takeIf { args.none { it in setOf("-f", "--find", "-find") } }
-        "npm" -> plain.getOrNull(1).takeIf { args[first] in setOf("exec", "x") }
         "pnpm", "yarn", "bun" -> if (args[first] in setOf("exec", "dlx", "x", "run")) plain.getOrNull(1) else first
         else -> first
     }
+    return start?.let { Started(ShellCommand(args.drop(it)), call.shown.dropLast(args.size - it)) }
 }
 
-/** The options of the wrappers differ, so this looks for the first word that is worth a check. */
-private fun wrapped(wrapper: String, args: List<String>): Int? {
-    if (wrapper == "command" && args.firstOrNull() in setOf("-v", "-V")) return null
-    val start = args.indexOfFirst { toolName(it).let { name -> name in readers || isKnown(name) } }
-    return start.takeIf { it >= 0 && toolName(args[it]) !in readers }
+private fun wrapped(tool: String, args: List<String>, input: String?): List<Started> {
+    if (tool == "command" && args.firstOrNull() in setOf("-v", "-V")) return emptyList()
+    val wrapper = wrappers.getValue(tool)
+    var start = 0
+    while (args.getOrNull(start)?.startsWith("-") == true) start += if (args[start] in wrapper.withValue) 2 else 1
+    val command = args.drop(start + wrapper.operands)
+    if (wrapper.joinsWords) return started(command.dropWhile { it == ":::" }.joinToString(" "))
+    return listOf(Started(ShellCommand(command).also { it.document = input }))
 }
-
-private fun isKnown(tool: String) = tool == "dawr" || tool == "eval" || tool == "find" || tool in shells || tool in launchers || tool in wrappers || deviceTool(tool) != null
