@@ -1,18 +1,27 @@
 package dawr.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import dawr.core.Board
 import dawr.core.Card
 import dawr.core.Device
@@ -25,6 +34,7 @@ import dawr.core.Want
 import dawr.core.WantedKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val NOW = 100_000L
 
@@ -92,6 +102,47 @@ class DeskScreenTest {
         onNodeWithText("This ends lease 8.").assertIsDisplayed()
         onAllNodesWithText("Revoke")[1].performClick()
         assertEquals(listOf<Action>(Action.Revoke(8, null)), actions)
+    }
+
+    @Test
+    fun `a long name leaves room for the reason`() = screen(board(Card(device(), lease().copy(owner = "word ".repeat(800)), "adb logcat", NOW - 60))) {
+        for (question in listOf("Revoke", "Take over")) {
+            click(question)
+            onNode(hasSetTextAction()).assertIsDisplayed().assertHeightIsAtLeast(40.dp)
+            onNodeWithText("This ends lease 7", substring = true).assertIsDisplayed()
+            click("Cancel")
+        }
+    }
+
+    @Test
+    fun `a long refusal stays small`() = runComposeUiTest {
+        val messages = SnackbarHostState()
+        setContent {
+            LaunchedEffect(Unit) { messages.showSnackbar("word ".repeat(800) + "holds one.") }
+            DeskTheme(inDark = false) { Messages(messages) }
+        }
+
+        assertTrue(onNodeWithText("word", substring = true).assertIsDisplayed().getUnclippedBoundsInRoot().height < 80.dp)
+    }
+
+    @Test
+    fun `many warnings leave room for the devices`() = runComposeUiTest {
+        val state = DeskState(board(Card(device(), null, null, null)), NOW, List(8) { "adb: cannot read number $it. " + "word ".repeat(100) })
+        setContent { DeskTheme(inDark = false) { Box(Modifier.requiredSize(640.dp, 560.dp)) { DeskScreen(state, {}) } } }
+
+        onNodeWithText("adb: cannot read number 0", substring = true).assertIsDisplayed()
+        onNodeWithText("Claim").assertIsDisplayed().assertHeightIsAtLeast(28.dp)
+    }
+
+    @Test
+    fun `the buttons keep their size on a full card`() {
+        val lease = lease(ending = true).copy(grantedAt = NOW - 40_000)
+        val card = Card(device(DeviceState.OFFLINE), lease, "./gradlew :feature:login:connectedDebugAndroidTest -Pclass=com.example.LoginTest", NOW - 39_000)
+        runComposeUiTest {
+            setContent { DeskTheme(inDark = false) { Box(Modifier.requiredSize(684.dp, 800.dp)) { DeskScreen(DeskState(board(card), NOW), {}) } } }
+
+            onNodeWithText("Take over").assertIsDisplayed().assertHeightIsAtLeast(28.dp)
+        }
     }
 
     @Test

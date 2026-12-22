@@ -23,7 +23,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.moveTo
@@ -236,6 +238,76 @@ class DeskTest {
     }
 
     @Test
+    fun `a claim waits for the look that runs`() {
+        val phones = Phones("one")
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val slow = object : DeviceProvider by phones {
+            var waits = false
+            override fun discover(): Discovery {
+                if (waits) started.countDown().also { finish.await() }
+                return phones.discover()
+            }
+        }
+        val desk = desk(slow)
+        desk.look()
+        phones.state = DeviceState.OFFLINE
+        slow.waits = true
+        val look = thread { desk.look() }
+        started.await()
+
+        val claim = thread { desk.perform(Action.Claim("android:one", null)) }
+        claim.join(300)
+        val waited = claim.isAlive
+        finish.countDown()
+        listOf(look, claim).forEach(Thread::join)
+
+        assertTrue(waited)
+        assertEquals(listOf("one is offline."), desk.refusals.all())
+        assertEquals(null, desk.lease())
+    }
+
+    @Test
+    fun `an old answer gives no device away`() {
+        val phones = Phones("one")
+        val desk = desk(phones)
+        desk.look()
+        val lease = hold().id
+        agent("next", queue = true)
+        now += 10
+        desk.refresh()
+        phones.state = DeviceState.OFFLINE
+        now += 1
+
+        desk.perform(Action.TakeOver(lease, null))
+
+        assertEquals(null, desk.lease())
+        assertEquals(listOf("Sam", "next"), desk.state.value.board?.queue?.map { it.owner })
+        assertTrue(desk.wantsLook(watched = false))
+        phones.state = DeviceState.ONLINE
+        desk.look()
+        assertEquals("Sam", desk.lease()?.owner)
+    }
+
+    @Test
+    fun `a claim looks again when the last answer is old`() {
+        val phones = Phones("one")
+        val desk = desk(phones)
+        desk.look()
+        now += 10
+        desk.perform(Action.Claim("android:one", null))
+        assertEquals(1, phones.looks)
+        desk.perform(Action.Release(1))
+        phones.state = DeviceState.OFFLINE
+        now += 1
+
+        desk.perform(Action.Claim("android:one", null))
+
+        assertEquals(2, phones.looks)
+        assertEquals(listOf("one is offline."), desk.refusals.all())
+    }
+
+    @Test
     fun `a look that cannot use the ledger gives no device away`() {
         val desk = desk()
         desk.look()
@@ -245,9 +317,11 @@ class DeskTest {
         home.root.deleteExisting()
         away.moveTo(home.root)
 
-        desk.perform(Action.Claim("android:one", null))
+        desk.perform(Action.Queue("android:one"))
 
-        assertEquals(listOf("one did not answer the last look."), desk.refusals.all())
+        assertEquals(null, desk.lease())
+        desk.look()
+        assertEquals("Sam", desk.lease()?.owner)
     }
 
     @Test

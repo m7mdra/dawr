@@ -5,7 +5,6 @@ import java.nio.file.Path
 import kotlin.io.path.Path
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.deleteIfExists
-import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
@@ -14,7 +13,7 @@ const val BACKGROUND = "--background"
 
 /** Each system starts what a file in a certain folder names. An app that has moved counts as not enabled. */
 class FileLoginItem(private val file: Path, private val text: String) : LoginItem {
-    override fun isEnabled() = file.exists() && file.readText() == text
+    override fun isEnabled() = runCatching(file::readText).getOrNull() == text
 
     override fun setEnabled(enabled: Boolean) {
         if (enabled) file.createParentDirectories().writeText(text) else file.deleteIfExists()
@@ -31,7 +30,7 @@ fun loginItem(
     app == null -> null
     system.startsWith("Mac") -> FileLoginItem(userHome.resolve("Library/LaunchAgents/$APP_ID.plist"), launchAgent(app))
     system.startsWith("Windows") -> env["APPDATA"]?.let {
-        FileLoginItem(Path(it).resolve("Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd"), "@start \"\" \"${app.replace("%", "%%")}\" $BACKGROUND\r\n")
+        FileLoginItem(Path(it).resolve("Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd"), "@chcp 65001 >nul\r\n@start \"\" \"${app.replace("%", "%%")}\" $BACKGROUND\r\n")
     }
     else -> FileLoginItem((env["XDG_CONFIG_HOME"]?.takeIf(String::isNotBlank)?.let(::Path) ?: userHome.resolve(".config")).resolve("autostart/$APP_ID.desktop"), autostart(app))
 }

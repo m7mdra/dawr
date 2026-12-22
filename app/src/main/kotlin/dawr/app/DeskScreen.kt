@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,7 +45,11 @@ fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable (
             menu()
         }
         state.problem?.let { Notice("Cannot read the ledger: $it. Dawr tries again every few seconds.", colors.warning) }
-        state.warnings.forEach { Notice(it, colors.muted) }
+        if (state.warnings.isNotEmpty()) {
+            Column(Modifier.heightIn(max = 90.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
+                state.warnings.forEach { Notice(it, colors.muted) }
+            }
+        }
         if (board == null) return@Column
         if (board.cards.isEmpty()) NoDevices(Modifier.weight(1f)) else Cards(board, state.now, onAction, Modifier.weight(1f))
         Row(Modifier.height(230.dp), Arrangement.spacedBy(12.dp)) {
@@ -55,7 +62,7 @@ fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable (
 @Composable
 private fun Notice(text: String, color: Color) {
     val shape = RoundedCornerShape(8.dp)
-    Text(text, Modifier.fillMaxWidth().border(1.dp, color, shape).padding(horizontal = 12.dp, vertical = 8.dp), color, style = Type.small)
+    Text(text, Modifier.fillMaxWidth().border(1.dp, color, shape).padding(horizontal = 12.dp, vertical = 8.dp), color, style = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

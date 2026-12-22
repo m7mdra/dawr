@@ -6,6 +6,7 @@ import dawr.core.DawrHome
 import dawr.core.Device
 import dawr.core.DeviceProvider
 import dawr.core.Ledger
+import dawr.core.Refresh
 import dawr.core.board
 import dawr.core.cancelAsPerson
 import dawr.core.claimAsPerson
@@ -62,7 +63,8 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     /** Devices that a ticket of the person has got. */
     val grants = Channel<Device>(Channel.UNLIMITED)
 
-    @Volatile private var answered = emptySet<String>()
+    /** Null while a look runs, because the answer before it can be wrong by now. */
+    @Volatile private var lastAnswer: Refresh? = null
     @Volatile private var lastLook: Long? = null
 
     /** Keeps the ledger and the state up to date until it is cancelled. */
@@ -104,23 +106,28 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
         }
     }
 
-    /** Looks for devices and gives the free ones to the queue. */
-    fun look() {
+    /** Looks for devices and gives the free ones to the queue. Returns the ids of those that answered. */
+    fun look(): Set<String> {
         lastLook = now()
-        answered = try {
-            val refresh = withLedger { ledger -> ledger.refreshDevices(providers, clock).also { ledger.grantQueue(it.answered, now()) } }
-            current.update { it.copy(warnings = refresh.warnings) }
-            refresh.answered
+        lastAnswer = null
+        val answer = try {
+            withLedger { ledger -> ledger.refreshDevices(providers, clock).also { ledger.grantQueue(it.answered, now()) } }
         } catch (failure: Exception) {
             current.update { it.copy(warnings = listOf(describe(failure))) }
-            emptySet()
+            null
         }
+        lastAnswer = answer
+        if (answer != null) current.update { it.copy(warnings = answer.warnings) }
         refresh()
+        return answer?.answered.orEmpty()
     }
 
     fun perform(action: Action) {
+        val fresh = lastAnswer?.takeIf { now() - it.startedAt.epochSecond in 0..ANSWER_SECS }?.answered
+        // Only a claim needs a device at once. The next look serves a ticket.
+        val answered = fresh ?: if (action is Action.Claim) look() else emptySet()
         try {
-            withLedger { perform(it, action) }
+            withLedger { perform(it, action, answered) }
         } catch (refused: ActionRefusedException) {
             refusals.trySend(checkNotNull(refused.message))
         } catch (failure: Exception) {
@@ -130,7 +137,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
         if (action is Action.Restore) lastLook = null
     }
 
-    private fun perform(ledger: Ledger, action: Action) {
+    private fun perform(ledger: Ledger, action: Action, answered: Set<String>) {
         when (action) {
             is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now())
             is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now())
@@ -163,5 +170,6 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
         const val CHECK_MS = 500L
         const val BUSY_LOOK_SECS = 5L
         const val QUIET_LOOK_SECS = 60L
+        const val ANSWER_SECS = 10L
     }
 }

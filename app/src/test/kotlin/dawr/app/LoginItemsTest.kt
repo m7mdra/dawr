@@ -2,6 +2,7 @@ package dawr.app
 
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.test.Test
@@ -35,7 +36,15 @@ class LoginItemsTest {
         check("Mac OS X", "/Apps & more/Dawr.app/Contents/MacOS/Dawr", "Library/LaunchAgents/io.github.m7mdra.dawr.plist", "<string>/Apps &amp; more/Dawr.app/Contents/MacOS/Dawr</string>")
         check("Linux", "/opt/100%/da\$wr/bin/Dawr", ".config/autostart/io.github.m7mdra.dawr.desktop", "Exec=\"/opt/100%%/da\\\\\$wr/bin/Dawr\" --background\n")
         check("Linux", "/opt/Dawr", "xdg/autostart/io.github.m7mdra.dawr.desktop", "Exec=\"/opt/Dawr\" --background\n", mapOf("XDG_CONFIG_HOME" to "${home.resolve("xdg")}"))
-        check("Windows 11", "C:\\Dawr\\Dawr.exe", "roaming/Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd", "@start \"\" \"C:\\Dawr\\Dawr.exe\" --background\r\n", mapOf("APPDATA" to "${home.resolve("roaming")}"))
+        check("Windows 11", "C:\\Dawr\\Dawr.exe", "roaming/Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd", "@chcp 65001 >nul\r\n@start \"\" \"C:\\Dawr\\Dawr.exe\" --background\r\n", mapOf("APPDATA" to "${home.resolve("roaming")}"))
+    }
+
+    @Test
+    fun `a file that cannot be read counts as not enabled`() {
+        val item = assertNotNull(loginItem("/opt/Dawr", "Linux", emptyMap(), home))
+        home.resolve(".config/autostart/io.github.m7mdra.dawr.desktop").createDirectories()
+
+        assertFalse(item.isEnabled())
     }
 
     @Test

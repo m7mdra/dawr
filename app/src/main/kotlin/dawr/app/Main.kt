@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ApplicationScope
-import androidx.compose.ui.window.Notification
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -65,7 +63,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, startHidden:
     }
 
     LaunchedEffect(desk) { desk.run { open && !window.isMinimized } }
-    LaunchedEffect(desk) { for (device in desk.grants) tray.sendNotification(Notification("${device.name} is yours", "Release it in Dawr when you are done.")) }
+    LaunchedEffect(desk) { tray.announce(desk.grants) }
     LaunchedEffect(Unit) { onDockClick(::show) }
 
     if (isTraySupported) {
@@ -83,7 +81,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, startHidden:
         DeskTheme {
             Box(Modifier.fillMaxSize()) {
                 DeskScreen(state, { action -> scope.launch(Dispatchers.IO) { desk.perform(action) } }) { LoginMenu(loginItem) { messages.showSnackbar(it) } }
-                SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
+                Messages(messages, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

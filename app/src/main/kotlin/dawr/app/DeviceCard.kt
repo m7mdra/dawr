@@ -80,10 +80,11 @@ private fun Holder(card: Card, lease: Lease, now: Long) {
     }
     val long = card.runsLong(now)
     Text(card.timeText(now) + if (long) ", longer than usual" else "", color = if (long) colors.warning else colors.muted, style = Type.small)
-    if (card.device.state != DeviceState.ONLINE) {
+    val online = card.device.state == DeviceState.ONLINE
+    if (!online) {
         Text("The device is ${card.device.state.id}.", color = if (card.device.state == DeviceState.SHUTDOWN) colors.muted else colors.warning, style = Type.small)
     }
-    card.lastCommand?.let { Text(it, color = colors.ink, style = Type.code, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    card.lastCommand?.let { Text(it, color = colors.ink, style = Type.code, maxLines = if (online) 2 else 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
