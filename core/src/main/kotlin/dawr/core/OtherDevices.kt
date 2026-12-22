@@ -16,7 +16,7 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     return when {
         !run.canName -> cannotName(call, run)
         device != null && (device.equals(mine.nativeId, ignoreCase = true) || device.startsWith("$")) -> null
-        else -> "`${call.shown.joinToString(" ")}` can use another device. Name the leased one $HOW_TO_NAME"
+        else -> "`${call.shown.joinToString(" ")}` can use another device. Name the leased one ${howToName(call)}"
     }
 }
 
@@ -26,7 +26,7 @@ private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device
         command == "list" -> null
         target == "booted" -> "`booted` can be another simulator. Name the leased one with {device}."
         target == "all" -> "`simctl $command all` reaches every simulator. Name the leased one with {device}."
-        target != mine.name && known.any { it.kind == DeviceKind.IOS_SIM && it.name == target } -> "`$target` is another simulator. Name the leased one with {device}."
+        known.any { it.kind == DeviceKind.IOS_SIM && it.name == target && it.id != mine.id } -> "`$target` is another simulator. Name the leased one with {device}."
         else -> null
     }
 }

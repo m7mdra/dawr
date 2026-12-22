@@ -29,7 +29,7 @@ private fun flutterUsesDevice(args: List<String>): Boolean {
     // A browser belongs to nobody.
     if (args.any { it == "--help" || it == "-h" } || device in setOf("chrome", "edge", "web-server")) return false
     return when (firstWord(args, setOf("-d", "--device-id"))) {
-        "run", "drive", "attach", "install" -> true
+        "run", "drive", "attach", "install", "logs", "screenshot" -> true
         "test" -> device != null || args.any { "integration_test" in it }
         else -> false
     }
@@ -78,7 +78,7 @@ internal fun appRun(call: ToolCall): AppRun? {
             null, "start" -> serverStart(args, android = setOf("--android", "-a"), ios = setOf("--ios", "-i"))
             else -> null
         }
-        "npm", "pnpm", "yarn", "bun" -> appScript(plainWords(args, packageOptions), appOptions(call))
+        "npm", "pnpm", "yarn", "bun" -> appScript(packageIndices(args).map(args::get), appOptions(call))
         else -> null
     }
 }
@@ -94,8 +94,7 @@ private fun serverStart(options: List<String>, android: Set<String>, ios: Set<St
 
 /** The names that React Native and Expo give to the scripts of a new project. */
 private fun appScript(words: List<String>, options: List<String>): AppRun? {
-    val command = if (words.firstOrNull() == "workspace") words.drop(2) else words
-    val name = if (command.firstOrNull() in setOf("run", "run-script")) command.getOrNull(1) else command.firstOrNull()
+    val name = if (words.firstOrNull() in setOf("run", "run-script")) words.getOrNull(1) else words.firstOrNull()
     return when (name) {
         "android", "ios" -> AppRun(name)
         "start" -> serverStart(options, android = setOf("--android"), ios = setOf("--ios"))
@@ -103,7 +102,8 @@ private fun appScript(words: List<String>, options: List<String>): AppRun? {
     }
 }
 
-internal const val HOW_TO_NAME = "with `--device {device}`, or with `--udid {device}` for React Native on iOS."
+internal fun howToName(call: ToolCall) =
+    (if (call.tool == "npm") "after `--` " else "") + "with `--device {device}`, or with `--udid {device}` for React Native on iOS."
 
 internal fun cannotName(call: ToolCall, run: AppRun) =
     "`${call.shown.joinToString(" ")}` opens the app on a device that you cannot choose. Use `expo run:${run.platform} --device {device}` with `dawr exec`."

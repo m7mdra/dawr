@@ -80,6 +80,9 @@ class OtherDevicesTest {
             arrayOf("npm", "exec", "expo", "run:android", "--device", "emulator-5554"),
             arrayOf("npx", "expo@latest", "run:android"),
             arrayOf("npm", "start", "--", "--android"),
+            arrayOf("yarn", "workspace", "mobile", "react-native", "run-android"),
+            arrayOf("tools/accept.sh", "npx", "react-native", "run-android"),
+            arrayOf("yarn", "workspace", "mobile", "expo", "run:android", "--device", "UNKNOWN"),
             arrayOf("sh", "-c", "nohup ".repeat(1_000) + "ls"),
             arrayOf("npx", "expo", "start", "--android"),
             arrayOf("xcrun", "simctl", "install", "booted", "x.app"),
@@ -88,8 +91,12 @@ class OtherDevicesTest {
             arrayOf("xcrun", "simctl", "erase", "all"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
         assertEquals(
-            "`npm run android` can use another device. Name the leased one with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
-            check("npm", "run", "android"),
+            "`npm run android --device emulator-5554` can use another device. Name the leased one after `--` with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
+            check("npm", "run", "android", "--device", "emulator-5554"),
+        )
+        assertEquals(
+            "`yarn android` can use another device. Name the leased one with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
+            check("yarn", "android"),
         )
 
         listOf(
@@ -102,6 +109,7 @@ class OtherDevicesTest {
             arrayOf("npm", "exec", "expo", "--", "run:android", "--device", "emulator-5554"),
             arrayOf("npx", "expo@latest", "run:android", "--device", "emulator-5554"),
             arrayOf("yarn", "android", "--device", "emulator-5554"),
+            arrayOf("yarn", "workspace", "mobile", "react-native", "run-android", "--device", "emulator-5554"),
             arrayOf("npx", "expo", "start"),
             arrayOf("npm", "run", "build"),
             arrayOf("xcrun", "simctl", "list", "devices", "booted"),
@@ -129,6 +137,8 @@ class OtherDevicesTest {
         assertEquals("`iPhone 16` is another simulator. Name the leased one with {device}.", boot("iPhone 16"))
         assertNull(boot(udid))
         assertNull(boot(simulator.name))
+        val twin = simulator.copy(id = "ios:B2", nativeId = "B2")
+        assertNotNull(otherDeviceIn(listOf("xcrun", "simctl", "boot", simulator.name), simulator, known + twin))
     }
 
     @Test

@@ -171,6 +171,88 @@ class GuardTest {
     }
 
     @Test
+    fun `the message keeps the braces that a name needs`() {
+        assertContains(denial("adb push \${NAME}_1 \${NAME}")!!, "`adb push \${NAME}_1 \$NAME`")
+    }
+
+    @Test
+    fun `a script that gets a command as its arguments runs it`() {
+        check(
+            "tools/accept.sh ./gradlew connectedDebugAndroidTest",
+            "timeout 60 tools/accept.sh --retry 3 adb install app.apk",
+            "bash tools/accept.sh adb install app.apk",
+            "\"\$T/queue.sh\" bash -c \"xcrun simctl install X app\"",
+            "./queue.sh timeout 5 adb shell ls",
+            "./queue.sh npx expo run:ios",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "tools/accept.sh ./gradlew assembleDebug",
+            "./check.sh adb",
+            "./build.sh android ios",
+            "./commit.sh 'adb shell ls'",
+            "cat notes.sh adb shell",
+        ) { command -> assertNull(denial(command)) }
+        assertContains(denial("timeout 60 tools/accept.sh -r adb install a.apk")!!, "-- tools/accept.sh -r adb install a.apk`")
+    }
+
+    @Test
+    fun `a tool that the command looks up is found`() {
+        check(
+            "ADB=\$(which adb); \$ADB install app.apk",
+            "ADB=\"\$(command -v adb)\"; \"\$ADB\" shell ls",
+            "ADB=`which adb`; \$ADB shell",
+            "ADB=\${ADB:-\$(which adb)}; \$ADB shell",
+            "ADB=\$(which adb || echo /opt/sdk/adb); \$ADB shell",
+            "ADB=\$(find ~/Library -name adb | head -1); \$ADB shell",
+            "ADB=\"\$(brew --prefix)/bin/adb\"; \$ADB shell",
+            "ADB=\$(ls -d /opt/sdk/*/adb) && timeout 5 \"\$ADB\" shell",
+            "\$(which adb) shell ls",
+            "\"\$(command -v adb)\" shell ls",
+            "`which adb` shell ls",
+            "EMU=\$(which emulator); \$EMU -avd X",
+            "TOOL=\$(type -p adb); \$TOOL shell",
+            "sh -c \"\$(cat <<'EOF'\nadb shell ls\nEOF\n)\"",
+            "CMD=\$(echo adb shell ls); \$CMD",
+            "ADB=(adb -s PHONE); \"\${ADB[@]}\" shell",
+            "cmd=(npx expo run:ios)\n\${cmd[@]}",
+            "files=(\$(adb shell ls))",
+            "cmd=(adb -s PHONE)\ncmd+=(shell ls)\n\"\${cmd[@]}\"",
+            "declare -a cmd=(adb # the tool\n shell ls); \"\${cmd[@]}\"",
+            "CMD=adb; CMD+=' shell ls'; \$CMD",
+            "ADB=\"\${ADB:-\${ANDROID_HOME:-\$HOME/Library/Android/sdk}/platform-tools/adb}\"; \"\$ADB\" shell",
+            "TOOL=\${TOOL:-\${SDK}/adb}; \$TOOL shell",
+            "\${ADB:?set it} shell ls",
+            "\${CMD:-adb shell} ls",
+            "X=\${Y:-a; b | c}; adb shell",
+            "X=\${Y%%)*}; adb shell",
+            "echo \${#files[@]} && adb shell",
+            "echo \${X:-\$(adb shell ls)}",
+            "echo '\${' ; adb shell",
+            "ADB=\$SOME_PATH; \$ADB shell",
+            "T=\$ADB; \$T shell",
+            "RUN=\$(command -v timeout || command -v gtimeout); \$RUN 5 adb shell",
+            "\$(xcrun -f simctl) boot X",
+            "\$(find ~/Library -name adb | head -1) shell ls",
+            "ADB=\$(if true; then which adb; fi); \$ADB shell",
+        ) { command -> assertNotNull(denial(command)) }
+        check(
+            "ADB=\$(which adb)",
+            "ADB=\$(which adb); \$ADB devices",
+            "ADB=\$(which adb); echo \"\$ADB\"",
+            "TOOL=adb; TOOL=\$(pick); \$TOOL shell",
+            "tools=(adb emulator)",
+            "files=(build/adb x) ; ls \"\${files[@]}\"",
+            "VERSION=\$(git describe); echo \$VERSION adb",
+            "\$(which python3) adb.py",
+            "OUT=\$(xcrun simctl list runtimes); \$OUT boot",
+            "echo \${X:-a; adb shell}",
+            "sh build.sh -clean 'adb shell'",
+            "sh build.sh -c 'adb shell'",
+            "sh build.sh <<EOF\nadb shell\nEOF",
+        ) { command -> assertNull(denial(command)) }
+    }
+
+    @Test
     fun `a here-document runs its substitutions unless its end is quoted`() {
         check(
             "cat > report.md <<EOF\nDevice: \$(adb shell getprop ro.product.model)\nEOF",
@@ -194,6 +276,19 @@ class GuardTest {
             "echo \$(( (1 + 2) * (3) )); adb shell",
             "((adb shell) && (ls))",
             "echo \$((adb shell) | cat)",
+            "if (( \$(adb shell getprop sys.boot_completed) == 1 )); then echo ok; fi",
+            "echo \$(( \$(adb shell cat /proc/uptime | cut -d. -f1) / 60 ))",
+            "echo \"\$(( 1 + \$(( `adb shell echo 1` )) ))\"",
+            "for (( i = 0; i < \$(adb devices -l | wc -l; adb shell ls); i++ )); do ls; done",
+            "function reset { adb shell am force-stop app; }; reset",
+            "reset() { adb shell am force-stop app; }; reset",
+            "coproc adb logcat",
+            "(cd app) && (ls; (adb shell ls))",
+            "(cd app); f() { (adb shell ls) }",
+            "bash -eo pipefail -c 'adb shell ls'",
+            "bash -c -e 'adb shell ls'",
+            "bash -s -- fast <<EOF\nadb shell ls\nEOF",
+            "cat > notes.md <<EOF\n\$(( \$(adb shell echo 1) + 1 ))\nEOF",
         ) { command -> assertNotNull(denial(command)) }
         check(
             "echo \$'it\\'s; adb shell'",
@@ -214,7 +309,7 @@ class GuardTest {
         ) { command -> assertNotNull(denial(command)) }
         check(
             "sh ./gradlew assembleDebug",
-            "bash ./run.sh adb shell",
+            "echo 'adb shell ls' | bash ./run.sh",
             "echo 'adb shell ls' | cat",
             "echo 'adb shell ls' || sh",
             "cat script.sh | bash",
@@ -237,6 +332,19 @@ class GuardTest {
             "npm run start -- --ios",
             "yarn start --android",
             "npm exec expo run:ios",
+            "yarn workspace app expo run:ios",
+            "yarn workspace mobile react-native run-android",
+            "yarn workspace app run ios",
+            "yarn workspace app exec expo run:ios",
+            "yarn workspace @scope/app expo@latest run:ios",
+            "pnpm --filter mobile expo run:ios",
+            "pnpm -C app exec react-native run-ios",
+            "npm --prefix app run ios",
+            "npx -c 'expo run:ios'",
+            "npm exec --call 'expo run:ios'",
+            "bash -ce 'adb shell'",
+            "unbuffer adb logcat",
+            "flutter logs",
         ) { command -> assertNotNull(denial(command)) }
         check(
             "npx create-expo-app@latest app",
@@ -244,6 +352,8 @@ class GuardTest {
             "npm start",
             "yarn start -i",
             "yarn workspace ios build",
+            "yarn workspace android",
+            "yarn workspace app test",
         ) { command -> assertNull(denial(command)) }
     }
 
@@ -265,6 +375,9 @@ class GuardTest {
             assertNotNull(denial("find . -exec ".repeat(50) + "adb shell"))
             assertNull(denial("find . -exec ".repeat(50) + "ls"))
             assertNull(denial("find . -exec ls {} \\; " + "-exec ls {} \\; ".repeat(20_000)))
+            assertNull(denial("\${A:-".repeat(100_000)))
+            assertNull(denial("abcde".zipWithNext { name, next -> "$name='x ${"\$$next".repeat(400)}'; " }.joinToString("") + "echo \$a"))
+            assertNull(denial("\$((".repeat(50) + "1" + "))".repeat(50)))
             assertNull(denial("a=xx; " + "a=\$a\$a; ".repeat(200)))
             assertNull(denial("echo " + "adb ".repeat(100_000)))
             assertNotNull(denial("echo '" + "x".repeat(1_000_000) + "'; adb shell"))

@@ -153,7 +153,7 @@ If a command is denied, you do not hold a lease. Claim one. Do not work around i
 
 Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
 
-- It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
+- It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
 - It checks shell commands only. A tool of an MCP server that drives a device passes.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so copy the `dawr` folder to a place that stays, and run `hook-config` from there.
