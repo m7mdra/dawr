@@ -5,8 +5,10 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import dawr.core.DeviceProvider
+import dawr.core.Lease
 import dawr.core.Ledger
 import dawr.core.ListedDevice
+import dawr.core.grantQueue
 import dawr.core.listDevices
 import dawr.core.refreshDevices
 import java.time.Clock
@@ -24,15 +26,19 @@ internal class ListCommand(
 
     override fun run() {
         val devices = openLedger().use { ledger ->
-            ledger.refreshDevices(providers, clock).warnings.forEach { err("dawr: $it") }
+            val refresh = ledger.refreshDevices(providers, clock)
+            refresh.warnings.forEach { err("dawr: $it") }
+            ledger.grantQueue(refresh.answered, clock.instant().epochSecond)
             ledger.listDevices()
         }
         out(if (json) devices.toJson() else text(devices))
     }
 
+    private fun holder(lease: Lease) = if (lease.confirmed) lease.owner else "${lease.owner} (not collected)"
+
     private fun text(devices: List<ListedDevice>): String {
         if (devices.isEmpty()) return "No devices found."
-        val rows = devices.map { (device, lease) -> listOf(device.id, device.name, device.os, device.state.id, lease?.id, lease?.owner) }
+        val rows = devices.map { (device, lease) -> listOf(device.id, device.name, device.os, device.state.id, lease?.id, lease?.let(::holder)) }
         return table(listOf("ID", "NAME", "OS", "STATE", "LEASE", "HOLDER"), rows).joinToString("\n")
     }
 }

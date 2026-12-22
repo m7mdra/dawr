@@ -166,7 +166,9 @@ class RefreshTest {
                 .redirectError(ProcessBuilder.Redirect.INHERIT).start()
             try {
                 assertEquals("locked", holder.inputReader().readLine())
+                val start = System.nanoTime()
                 val blocked = assertFailsWith<LookBlockedException> { ledger.refreshDevices(emptyList(), Clock.systemUTC(), Duration.ofSeconds(1)) }
+                assertTrue(System.nanoTime() - start < 10_000_000_000, "the limit came too late")
                 assertEquals("Another dawr process has been looking for devices for over 1s. If it hangs, stop it and try again.", blocked.message)
             } finally {
                 holder.destroyForcibly().waitFor()

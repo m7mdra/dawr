@@ -1,26 +1,36 @@
 package dawr.core
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import java.sql.Connection
 
+@Serializable
 enum class WantedKind(val id: String, internal val kinds: Set<DeviceKind>) {
+    @SerialName("emulator")
     EMULATOR("emulator", setOf(DeviceKind.ANDROID_EMU)),
+    @SerialName("real")
     REAL("real", setOf(DeviceKind.ANDROID_REAL, DeviceKind.IOS_REAL)),
+    @SerialName("sim")
     SIM("sim", setOf(DeviceKind.IOS_SIM)),
 }
 
 /** The filters of a claim. A null one accepts every device. */
+@Serializable
 data class Want(
     val platform: String? = null,
     val kind: WantedKind? = null,
     val device: String? = null,
-    val minOs: Int? = null,
+    @SerialName("min_os") val minOs: Int? = null,
 )
 
 data class ClaimRequest(val want: Want, val owner: String, val purpose: String?, val idleSecs: Long)
 
 sealed interface ClaimResult {
     /** [key] exists only here. The ledger keeps a hash of its secret. */
-    class Granted(val key: LeaseKey, val device: Device, val idleSecs: Long) : ClaimResult
+    class Granted(val key: HolderKey, val device: Device, val idleSecs: Long) : ClaimResult
+
+    /** [ticket] exists only here, like the key of a lease. */
+    class Queued(val ticket: HolderKey, val position: Int) : ClaimResult
 
     class Busy(val held: List<ListedDevice>) : ClaimResult
 
@@ -28,21 +38,30 @@ sealed interface ClaimResult {
     class NoMatch(val unusable: List<Device>) : ClaimResult
 }
 
-/** Takes the first free device that fits. [answered] holds the ids that the last look for devices found. */
-fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long): ClaimResult {
-    endIdleLeases(now)
+/**
+ * Takes the first free device that fits, after the queue had its turn. [answered] holds the ids that the last look for
+ * devices found. With [queue] a claim that is busy gets a ticket.
+ */
+fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue: Boolean = false): ClaimResult {
+    reap(now)
     return write { db ->
-        val leases = activeLeases(db).associateBy { it.deviceId }
-        val fitting = fitting(candidates(db), request.want)
-        val free = fitting.filter { it.device.id !in leases && usable(it.device, answered) }
-        val chosen = free.firstOrNull { it.device.state == DeviceState.ONLINE } ?: free.firstOrNull()
-        val held = fitting.mapNotNull { candidate -> leases[candidate.device.id]?.let { ListedDevice(candidate.device, it) } }
+        grantQueue(db, answered, now)
+        val matches = Matches(db, request.want, answered)
         when {
-            chosen != null -> grant(db, chosen.device, request, now)
-            held.isNotEmpty() -> ClaimResult.Busy(held)
-            else -> ClaimResult.NoMatch(fitting.map { it.device })
+            matches.free != null -> grant(db, matches.free, request, now)
+            matches.held.isEmpty() -> ClaimResult.NoMatch(matches.devices)
+            queue -> enqueue(db, request, now)
+            else -> ClaimResult.Busy(matches.held)
         }
     }
+}
+
+/** The devices that fit [want]. [free] is the first one to take, and running devices come before shut-down ones. */
+internal class Matches(db: Connection, want: Want, answered: Set<String>) {
+    private val leases = activeLeases(db).associateBy { it.deviceId }
+    val devices = fitting(candidates(db), want).map { it.device }
+    val held = devices.mapNotNull { device -> leases[device.id]?.let { ListedDevice(device, it) } }
+    val free = devices.filter { it.id !in leases && usable(it, answered) }.minByOrNull { it.state != DeviceState.ONLINE }
 }
 
 private fun usable(device: Device, answered: Set<String>) = when (device.state) {
@@ -71,14 +90,14 @@ private fun fitting(candidates: List<Candidate>, want: Want): List<Candidate> {
 }
 
 private fun grant(db: Connection, device: Device, request: ClaimRequest, now: Long): ClaimResult.Granted {
-    val secret = LeaseKey.newSecret()
+    val secret = HolderKey.newSecret()
     val id = db.query(
         """
         INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, token_hash, confirmed_at, last_activity, idle_secs)
         VALUES (?, ?, 'agent', ?, ?, ?, ?, ?, ?) RETURNING id
         """.trimIndent(),
-        device.id, request.owner, request.purpose, now, LeaseKey.hash(secret), now, now, request.idleSecs,
+        device.id, request.owner, request.purpose, now, HolderKey.hash(secret), now, now, request.idleSecs,
     ) { it.getLong("id") }.single()
     db.record(Event(now, "granted", device.id, id, owner = request.owner, detail = request.purpose))
-    return ClaimResult.Granted(LeaseKey(id, secret), device, request.idleSecs)
+    return ClaimResult.Granted(HolderKey(id, secret), device, request.idleSecs)
 }

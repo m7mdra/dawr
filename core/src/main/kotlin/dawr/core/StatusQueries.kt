@@ -38,21 +38,23 @@ internal fun activeLeases(db: Connection) =
             lastActivity = it.getLong("last_activity"),
             idleSecs = it.longOrNull("idle_secs"),
             ending = it.longOrNull("ending_at") != null,
+            confirmed = it.longOrNull("confirmed_at") != null,
         )
     }
 
-private fun waitingTickets(db: Connection) =
-    db.query("SELECT * FROM tickets WHERE status = 'waiting' ORDER BY priority DESC, id") {
-        Ticket(
-            id = it.getLong("id"),
-            owner = it.getString("owner"),
-            ownerKind = it.getString("owner_kind"),
-            purpose = it.getString("purpose"),
-            want = it.getString("want"),
-            priority = it.getInt("priority"),
-            createdAt = it.getLong("created_at"),
-        )
-    }
+/** The queue in the order in which it is served. */
+internal fun waitingTickets(db: Connection) =
+    db.query("SELECT * FROM tickets WHERE status = 'waiting' ORDER BY priority DESC, id", map = ::ticket)
+
+internal fun ticket(row: ResultSet) = Ticket(
+    id = row.getLong("id"),
+    owner = row.getString("owner"),
+    ownerKind = row.getString("owner_kind"),
+    purpose = row.getString("purpose"),
+    want = row.getString("want"),
+    priority = row.getInt("priority"),
+    createdAt = row.getLong("created_at"),
+)
 
 private fun lastEvents(db: Connection, limit: Int) =
     db.query("SELECT * FROM events ORDER BY id DESC LIMIT ?", limit) {
@@ -67,4 +69,4 @@ private fun lastEvents(db: Connection, limit: Int) =
         )
     }
 
-private fun ResultSet.longOrNull(column: String): Long? = getLong(column).takeUnless { wasNull() }
+internal fun ResultSet.longOrNull(column: String): Long? = getLong(column).takeUnless { wasNull() }

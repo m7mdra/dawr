@@ -52,7 +52,7 @@ class LeasesTest {
         assertEquals("android:avd:Pixel_7", granted.device.id)
         assertEquals(60, granted.idleSecs)
         assertTrue(Regex("1-[a-z0-9]{8}").matches(granted.key.toString()), "${granted.key}")
-        assertEquals(listOf(Lease(1, "android:avd:Pixel_7", "login-tests", "agent", "login", 200, 200, 60, false)), ledger.status().leases)
+        assertEquals(listOf(Lease(1, "android:avd:Pixel_7", "login-tests", "agent", "login", 200, 200, 60, ending = false, confirmed = true)), ledger.status().leases)
         assertEquals(listOf(Event(200, "granted", "android:avd:Pixel_7", 1, null, "login-tests", "login")), ledger.status().events)
         assertEquals(listOf(200L), ledger.read { db -> db.query("SELECT confirmed_at FROM leases") { it.getLong(1) } })
     }
@@ -166,9 +166,9 @@ class LeasesTest {
         val key = ledger.granted(now = 100, idle = 60).key
 
         assertEquals(150, ledger.renew(key, now = 150).lastActivity)
-        ledger.endIdleLeases(now = 209)
+        ledger.reap(now = 209)
         assertEquals(1, ledger.status().leases.size)
-        ledger.endIdleLeases(now = 210)
+        ledger.reap(now = 210)
 
         assertEquals(emptyList(), ledger.status().leases)
         assertEquals(listOf("idle_expired", "granted"), ledger.events())
@@ -179,10 +179,10 @@ class LeasesTest {
         ledger.pixel()
         ledger.device("android:human", ANDROID_REAL, "H", 34, ONLINE)
         ledger.granted(Want(device = "Pixel_7"))
-        ledger.write { it.execute("INSERT INTO leases(device_id, owner, owner_kind, granted_at, last_activity) VALUES ('android:human', 'me', 'human', 1, 1)") }
+        ledger.write { it.execute("INSERT INTO leases(device_id, owner, owner_kind, granted_at, confirmed_at, last_activity) VALUES ('android:human', 'me', 'human', 1, 1, 1)") }
 
-        ledger.endIdleLeases(now = 160)
-        ledger.endIdleLeases(now = 500)
+        ledger.reap(now = 160)
+        ledger.reap(now = 500)
 
         assertEquals(listOf("me"), ledger.status().leases.map { it.owner })
         assertEquals(listOf(Event(160, "idle_expired", "android:avd:Pixel_7", 1, null, "login-tests")), ledger.status().events.take(1))
@@ -209,8 +209,8 @@ class LeasesTest {
         val before = ledger.status()
 
         listOf(null, "", "wrong234", key.secret!!.dropLast(1), key.secret.uppercase(), key.secret + "a").forEach { secret ->
-            assertFailsWith<NotHolderException>("$secret") { ledger.renew(LeaseKey(1, secret), now = 110) }
-            assertFailsWith<NotHolderException>("$secret") { ledger.release(LeaseKey(1, secret), now = 110) }
+            assertFailsWith<NotHolderException>("$secret") { ledger.renew(HolderKey(1, secret), now = 110) }
+            assertFailsWith<NotHolderException>("$secret") { ledger.release(HolderKey(1, secret), now = 110) }
         }
 
         assertEquals(before, ledger.status())
@@ -223,11 +223,11 @@ class LeasesTest {
         val first = ledger.granted().key
         val second = ledger.granted().key
         ledger.device("android:c", ANDROID_REAL, "C", 34, ONLINE)
-        ledger.write { it.execute("INSERT INTO leases(id, device_id, owner, owner_kind, granted_at, last_activity) VALUES (9, 'android:c', 'me', 'human', 1, 1)") }
+        ledger.write { it.execute("INSERT INTO leases(id, device_id, owner, owner_kind, granted_at, confirmed_at, last_activity) VALUES (9, 'android:c', 'me', 'human', 1, 1, 1)") }
 
-        assertFailsWith<NotHolderException> { ledger.release(LeaseKey(second.id, first.secret), now = 110) }
-        assertFailsWith<NotHolderException> { ledger.release(LeaseKey(9, first.secret), now = 110) }
-        assertFailsWith<NotHolderException> { ledger.release(LeaseKey(9, null), now = 110) }
+        assertFailsWith<NotHolderException> { ledger.release(HolderKey(second.id, first.secret), now = 110) }
+        assertFailsWith<NotHolderException> { ledger.release(HolderKey(9, first.secret), now = 110) }
+        assertFailsWith<NotHolderException> { ledger.release(HolderKey(9, null), now = 110) }
         assertEquals(3, ledger.status().leases.size)
     }
 
@@ -237,16 +237,16 @@ class LeasesTest {
         val key = ledger.granted().key
         ledger.release(key, now = 110)
 
-        assertEquals("There is no lease 99.", assertFailsWith<UnknownLeaseException> { ledger.renew(LeaseKey(99, "abc"), now = 120) }.message)
+        assertEquals("There is no lease 99.", assertFailsWith<UnknownLeaseException> { ledger.renew(HolderKey(99, "abc"), now = 120) }.message)
         assertEquals("Lease 1 has ended: released.", assertFailsWith<UnknownLeaseException> { ledger.release(key, now = 120) }.message)
-        assertFailsWith<NotHolderException> { ledger.release(LeaseKey(1, "wrong234"), now = 120) }
+        assertFailsWith<NotHolderException> { ledger.release(HolderKey(1, "wrong234"), now = 120) }
     }
 
     @Test
     fun `lease ids parse with and without a suffix`() {
-        assertEquals<Pair<Long, String?>?>(7L to "k3f9x2mq", LeaseKey.parse("7-k3f9x2mq")?.let { it.id to it.secret })
-        assertEquals<Pair<Long, String?>?>(7L to null, LeaseKey.parse("7")?.let { it.id to it.secret })
-        listOf("", "x", "-7", "7 8", "7-a-b", "99999999999999999999").forEach { assertNull(LeaseKey.parse(it), it) }
+        assertEquals<Pair<Long, String?>?>(7L to "k3f9x2mq", HolderKey.parse("7-k3f9x2mq")?.let { it.id to it.secret })
+        assertEquals<Pair<Long, String?>?>(7L to null, HolderKey.parse("7")?.let { it.id to it.secret })
+        listOf("", "x", "-7", "7 8", "7-a-b", "99999999999999999999").forEach { assertNull(HolderKey.parse(it), it) }
     }
 
     @Test

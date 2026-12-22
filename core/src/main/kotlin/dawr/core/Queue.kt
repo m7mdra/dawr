@@ -1,0 +1,123 @@
+package dawr.core
+
+import kotlinx.serialization.json.Json
+import java.sql.Connection
+
+class UnknownTicketException(message: String) : Exception(message)
+
+/** What a wait finds when it checks its ticket. */
+sealed interface Turn {
+    class Granted(val lease: ClaimResult.Granted) : Turn
+
+    /**
+     * [first] is true when no earlier ticket has a running wait, so this one keeps looking for devices.
+     * [leases] are the active leases. When one of them ends, a device may be free.
+     */
+    class Waiting(val position: Int, val first: Boolean, val leases: Set<Long>) : Turn
+}
+
+/** Gives each free device to the first ticket that it fits. [answered] holds the ids that the last look found. */
+fun Ledger.grantQueue(answered: Set<String>, now: Long) {
+    if (read { waitingTickets(it) }.isEmpty()) return
+    write { db -> grantQueue(db, answered, now) }
+}
+
+internal fun grantQueue(db: Connection, answered: Set<String>, now: Long) = waitingTickets(db).forEach { ticket ->
+    val device = Matches(db, Json.decodeFromString<Want>(ticket.want), answered).free ?: return@forEach
+    val lease = db.query(
+        """
+        INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, last_activity, idle_secs)
+        SELECT ?, owner, owner_kind, purpose, ?, ?, idle_secs FROM tickets WHERE id = ? RETURNING id
+        """.trimIndent(),
+        device.id, now, now, ticket.id,
+    ) { it.getLong("id") }.single()
+    db.execute("UPDATE tickets SET status = 'granted', lease_id = ? WHERE id = ?", lease, ticket.id)
+    db.record(Event(now, "granted", device.id, lease, ticket.id, ticket.owner, ticket.purpose))
+}
+
+internal fun enqueue(db: Connection, request: ClaimRequest, now: Long): ClaimResult.Queued {
+    val secret = HolderKey.newSecret()
+    val id = db.query(
+        """
+        INSERT INTO tickets(owner, owner_kind, purpose, want, idle_secs, created_at, token_hash, status)
+        VALUES (?, 'agent', ?, ?, ?, ?, ?, 'waiting') RETURNING id
+        """.trimIndent(),
+        request.owner, request.purpose, Json.encodeToString(request.want), request.idleSecs, now, HolderKey.hash(secret),
+    ) { it.getLong("id") }.single()
+    db.record(Event(now, "queued", ticketId = id, owner = request.owner, detail = request.purpose))
+    return ClaimResult.Queued(HolderKey(id, secret), waitingTickets(db).indexOfFirst { it.id == id } + 1)
+}
+
+/** Collects the lease of a ticket whose turn has come. Otherwise notes that the process [pid] waits for it. */
+fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long): Turn = asTicketHolder(ticket, now) { db, offer ->
+    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now))
+    db.execute(
+        """
+        UPDATE tickets SET waiter_pid = ?, waiter_seen = ?
+        WHERE id = ? AND (waiter_pid IS NOT ? OR waiter_seen IS NULL OR waiter_seen NOT BETWEEN ? AND ?)
+        """.trimIndent(),
+        pid, now, ticket.id, pid, now - SEEN_EVERY_SECS, now,
+    )
+    waiting(db, ticket.id, now)
+}
+
+/** Notes that nobody waits for the ticket any more. Its turn can still have come at the last moment. */
+fun Ledger.stopWaiting(ticket: HolderKey, now: Long): Turn = asTicketHolder(ticket, now) { db, offer ->
+    if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now))
+    db.execute("UPDATE tickets SET waiter_pid = NULL, waiter_seen = ? WHERE id = ?", now, ticket.id)
+    waiting(db, ticket.id, now)
+}
+
+private fun waiting(db: Connection, id: Long, now: Long): Turn.Waiting {
+    val running = db.query("SELECT id FROM tickets WHERE status = 'waiting' AND waiter_pid IS NOT NULL AND waiter_seen > ?", now - LOST_AFTER_SECS) { it.getLong("id") }
+    val ahead = waitingTickets(db).map { it.id }.takeWhile { it != id }
+    return Turn.Waiting(ahead.size + 1, first = ahead.none { it in running }, activeLeases(db).map { it.id }.toSet())
+}
+
+/** Leaves the queue. A lease that was granted but not collected ends too. */
+fun Ledger.cancel(ticket: HolderKey, now: Long): Ticket = asTicketHolder(ticket, now) { db, offer ->
+    if (offer != null) end(db, offer, "released", now)
+    db.query("SELECT * FROM tickets WHERE id = ?", ticket.id, map = ::ticket).single().also { cancel(db, it, "by its owner", now) }
+}
+
+internal fun cancel(db: Connection, ticket: Ticket, reason: String, now: Long) {
+    db.execute("UPDATE tickets SET status = 'cancelled' WHERE id = ?", ticket.id)
+    db.record(Event(now, "ticket_cancelled", ticketId = ticket.id, owner = ticket.owner, detail = reason))
+}
+
+private const val SEEN_EVERY_SECS = 5L
+private const val LOST_AFTER_SECS = 30L
+
+private fun collect(db: Connection, offer: Lease, ticketId: Long, now: Long): ClaimResult.Granted {
+    val secret = HolderKey.newSecret()
+    db.execute("UPDATE leases SET token_hash = ?, confirmed_at = ?, last_activity = ? WHERE id = ?", HolderKey.hash(secret), now, now, offer.id)
+    db.record(Event(now, "collected", offer.deviceId, offer.id, ticketId, offer.owner))
+    return ClaimResult.Granted(HolderKey(offer.id, secret), devices(db).first { it.id == offer.deviceId }, checkNotNull(offer.idleSecs))
+}
+
+/** Runs [block] with the lease that waits to be collected, or with null while the ticket is in the queue. */
+private fun <T> Ledger.asTicketHolder(key: HolderKey, now: Long, block: (Connection, Lease?) -> T): T {
+    reap(now)
+    return write { db ->
+        val (hash, status, leaseId) = db.query("SELECT token_hash, status, lease_id FROM tickets WHERE id = ?", key.id) {
+            Triple(it.getString("token_hash"), it.getString("status"), it.longOrNull("lease_id"))
+        }.firstOrNull() ?: throw UnknownTicketException("There is no ticket ${key.id}.")
+        key.check("ticket", hash)
+        when (status) {
+            "waiting" -> block(db, null)
+            "cancelled" -> throw UnknownTicketException("Ticket ${key.id} was cancelled: ${cancelReason(db, key.id)}.")
+            else -> block(db, offer(db, key.id, checkNotNull(leaseId)))
+        }
+    }
+}
+
+private fun offer(db: Connection, ticketId: Long, leaseId: Long): Lease {
+    val collected = db.query("SELECT confirmed_at FROM leases WHERE id = ?", leaseId) { it.longOrNull("confirmed_at") }.single() != null
+    if (collected) throw UnknownTicketException("Ticket $ticketId was already used for lease $leaseId.")
+    return activeLeases(db).firstOrNull { it.id == leaseId }
+        ?: throw UnknownTicketException("Ticket $ticketId got lease $leaseId, but nobody collected it within ${GRACE_SECS}s.")
+}
+
+private fun cancelReason(db: Connection, id: Long) =
+    db.query("SELECT detail FROM events WHERE ticket_id = ? AND type = 'ticket_cancelled' ORDER BY id DESC LIMIT 1", id) { it.getString("detail") }
+        .firstOrNull() ?: "unknown reason"

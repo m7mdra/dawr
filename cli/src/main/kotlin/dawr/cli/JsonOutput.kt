@@ -5,6 +5,7 @@ import dawr.core.Device
 import dawr.core.Lease
 import dawr.core.ListedDevice
 import dawr.core.Status
+import dawr.core.Ticket
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -35,16 +36,26 @@ internal fun Device.toJson(): String = json.encodeToString(deviceJson(this))
 
 internal fun ClaimResult.Granted.toJson(): String = json.encodeToString(GrantedJson(key.toString(), deviceJson(device), idleSecs))
 
+internal fun ClaimResult.Queued.toJson(): String = json.encodeToString(QueuedJson(ticket.toString(), position))
+
+internal fun Ticket.toCancelledJson(): String = json.encodeToString(CancelledJson(id, "cancelled"))
+
 internal fun Lease.toJson(): String = json.encodeToString(leaseJson(this))
 
 internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released"))
 
 private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
 
-private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending) }
+private fun leaseJson(lease: Lease) = with(lease) { LeaseJson(id, deviceId, owner, ownerKind, purpose, grantedAt, lastActivity, idleSecs, ending, confirmed) }
 
 @Serializable
 private data class GrantedJson(val lease: String, val device: DeviceJson, val idleSecs: Long)
+
+@Serializable
+private data class QueuedJson(val ticket: String, val position: Int)
+
+@Serializable
+private data class CancelledJson(val id: Long, val status: String)
 
 @Serializable
 private data class ReleasedJson(val id: Long, val deviceId: String, val endReason: String)
@@ -92,6 +103,7 @@ private data class LeaseJson(
     val lastActivity: Long,
     val idleSecs: Long?,
     val ending: Boolean,
+    val confirmed: Boolean,
 )
 
 @Serializable

@@ -11,8 +11,9 @@ import dawr.core.DawrHome
 import dawr.core.DeviceProvider
 import dawr.core.ExitCode
 import dawr.core.Ledger
-import dawr.core.endIdleLeases
+import dawr.core.reap
 import java.time.Clock
+import java.time.Duration
 
 /** Parses the arguments, runs one command and returns its exit code. */
 class Cli(
@@ -21,12 +22,16 @@ class Cli(
     private val out: (String) -> Unit,
     private val err: (String) -> Unit,
     private val providers: List<DeviceProvider>,
+    private val pause: Duration = Duration.ofSeconds(1),
 ) {
     fun run(args: List<String>): Int {
+        val waiter = Waiter(providers, clock, err, pause)
         val root = DawrCommand().subcommands(
             ListCommand(::openLedger, providers, clock, out, err),
             StatusCommand(::openLedger, clock, out),
-            ClaimCommand(::openLedger, providers, env, clock, out, err),
+            ClaimCommand(::openLedger, providers, waiter, env, clock, out, err),
+            WaitCommand(::openLedger, waiter, out),
+            CancelCommand(::openLedger, clock, out),
             RenewCommand(::openLedger, clock, out),
             ReleaseCommand(::openLedger, clock, out),
             AddCommand(::openLedger, clock, out),
@@ -44,8 +49,8 @@ class Cli(
         }
     }
 
-    /** Idle leases end first, so no command shows or uses one. */
-    private fun openLedger() = Ledger.open(DawrHome.resolve(env)).also { it.endIdleLeases(clock.instant().epochSecond) }
+    /** Unused leases and tickets end first, so no command shows or uses one. */
+    private fun openLedger() = Ledger.open(DawrHome.resolve(env)).also { it.reap(clock.instant().epochSecond) }
 
     private fun exitCode(stop: CliktError) = when {
         stop is UsageError || stop is PrintHelpMessage && stop.error -> ExitCode.USAGE.code

@@ -58,7 +58,7 @@ data class Discovery(
 
 data class ListedDevice(val device: Device, val lease: Lease?)
 
-/** An active lease. The secret suffix is never part of it. */
+/** An active lease. The secret suffix is never part of it. [confirmed] is false until the ticket that got it collects it. */
 data class Lease(
     val id: Long,
     val deviceId: String,
@@ -69,6 +69,7 @@ data class Lease(
     val lastActivity: Long,
     val idleSecs: Long?,
     val ending: Boolean,
+    val confirmed: Boolean,
 )
 
 /** A waiting queue ticket. The secret suffix is never part of it. */

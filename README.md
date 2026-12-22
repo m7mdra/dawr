@@ -2,7 +2,7 @@
 
 Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger.
 
-Agents can claim a device, keep it and give it back. Waiting in a queue and running commands on the device do not work yet, and the desktop app only shows where the ledger is.
+Agents can claim a device, wait for one in a queue, keep it and give it back. Running commands on the device does not work yet, and the desktop app only shows where the ledger is.
 
 ## Build and test
 
@@ -29,6 +29,8 @@ cli/build/install/dawr/bin/dawr status --json
 | `dawr list` | Finds the devices, then lists them with their state and holder |
 | `dawr status` | Shows devices, leases, the queue and the last events from the ledger |
 | `dawr claim` | Takes a free device and prints its lease |
+| `dawr wait --ticket TICKET` | Waits until a queue ticket has a device, then prints the lease |
+| `dawr cancel TICKET` | Leaves the queue |
 | `dawr renew LEASE` | Resets the idle timer |
 | `dawr release LEASE` | Ends the lease and frees the device |
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
@@ -42,11 +44,32 @@ dawr claim --platform android --purpose "login tests"
 dawr release 7-k3f9x2mq
 ```
 
-The part after the dash is a secret that only `claim` prints, once. `renew` and `release` exit 8 without it, and the ledger keeps only its hash. An agent that loses it has to wait until the lease expires.
+The part after the dash is a secret that only `claim` or `wait` prints, once. `renew` and `release` exit 8 without it, and the ledger keeps only its hash. An agent that loses it has to wait until the lease expires.
 
 A lease ends after 30 minutes without activity. Change that with `--idle 2h`, or with `DAWR_IDLE_SECS` for every claim.
 
+Only `claim`, `wait` and `renew` count as activity so far. Dawr does not see a test that runs on the device, so claim with an `--idle` that is longer than the test, or run `dawr renew` during it.
+
 `--platform`, `--kind`, `--device` and `--min-os` choose the device. `claim` exits 3 when every match is held, and 4 when there is no match that can be used. It takes only a device that answered just now.
+
+## Queue
+
+When every match is held, an agent can wait for its turn:
+
+```sh
+dawr claim --platform android --wait
+```
+
+This prints the lease as soon as there is one. An agent that cannot block that long takes a ticket and waits for it in the background or in short steps:
+
+```sh
+dawr claim --platform android --queue
+dawr wait --ticket 4-k3f9x2mq --timeout 50s
+```
+
+`wait` exits 5 when the time is up. The ticket keeps its place for 2 minutes without a running `wait`, and is cancelled after that. A device that is not collected within 2 minutes goes to the next ticket.
+
+A free device goes to the first ticket that it fits, before any new claim. Dawr hands it out only after it answered. A running `wait` checks that itself, so the queue moves without a background service.
 
 ## Devices
 
