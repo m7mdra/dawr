@@ -43,13 +43,14 @@ class SimctlProvider(private val xcrun: Path?, private val runner: CommandRunner
     }
 }
 
-/** False without Xcode, where `xcrun` exists but finds no device tools. */
+/** False without Xcode, where `xcrun` exists but finds no device tools. Throws when `xcrun` hangs. */
 internal fun CommandRunner.hasXcodeTool(xcrun: Path?, tool: String): Boolean {
     if (xcrun == null) return false
     return try {
         run(listOf("$xcrun", "--find", tool))
         true
-    } catch (_: ToolFailedException) {
+    } catch (failure: ToolFailedException) {
+        if (failure.exitCode == null) throw failure
         false
     }
 }

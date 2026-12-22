@@ -19,26 +19,38 @@ class AdbProvider(
     override fun isAvailable() = adb != null
 
     override fun discover(): Discovery {
-        val (emulators, phones) = AdbLine.parse(adb("devices", "-l")).partition { it.serial.startsWith("emulator-") }
         val warnings = mutableListOf<String>()
-        val found = phones(phones, warnings)
-        val running = emulators.mapNotNull { runningAvd(it, warnings) }
-        // An emulator without a name may be any of the AVDs, so none can be called stopped.
-        val stopped = if (running.size == emulators.size) stoppedAvds(running.mapNotNull { it.name }, warnings) else emptyList()
-        return Discovery(found + running + stopped, warnings)
+        // One device can have several lines. The best one comes first: online, then by cable or local port.
+        val attached = AdbLine.parse(adb("devices", "-l"))
+            .sortedWith(compareBy({ it.state != DeviceState.ONLINE }, { it.wireless }, { it.serial }))
+            .mapNotNull { identify(it, warnings) }
+            .distinctBy { it.id }
+        // An unidentified device may be any of the AVDs, so none can be called stopped.
+        val stopped = if (warnings.isEmpty()) stoppedAvds(attached.map { it.id }, warnings) else emptyList()
+        return Discovery(attached + stopped, warnings)
     }
 
-    private fun phones(lines: List<AdbLine>, warnings: MutableList<String>): List<FoundDevice> =
-        lines.sortedWith(compareBy({ it.state != DeviceState.ONLINE }, { it.wireless }))
-            .mapNotNull { phone(it, warnings) }
-            .distinctBy { it.id }
+    private fun identify(line: AdbLine, warnings: MutableList<String>): FoundDevice? {
+        val details = if (line.state == DeviceState.ONLINE) details(line) else null
+        return if (line.localEmulator || details?.emulator == true) avd(line, details, warnings) else phone(line, details, warnings)
+    }
 
-    private fun phone(line: AdbLine, warnings: MutableList<String>): FoundDevice? {
-        val details = details(line)
-        // A wireless serial is an address, and the same phone can also be on a cable.
-        val serial = if (line.wireless) details?.serial else line.serial
+    private fun avd(line: AdbLine, details: Details?, warnings: MutableList<String>): FoundDevice? {
+        val avd = if (line.localEmulator) attempt { adb("-s", line.serial, "emu", "avd", "name") }?.lines()?.first()?.trim() else details?.avd
+        if (avd == null || !avdName.matches(avd)) {
+            warnings += "cannot read the AVD name of ${line.serial}"
+            return null
+        }
+        return FoundDevice(avdId(avd), DeviceKind.ANDROID_EMU, line.serial, avd, details?.os, details?.apiLevel, line.state)
+    }
+
+    /** A phone goes by its hardware serial, because its address changes between cable and Wi-Fi. */
+    private fun phone(line: AdbLine, details: Details?, warnings: MutableList<String>): FoundDevice? {
+        val online = line.state == DeviceState.ONLINE
+        val cableSerial = line.serial.takeUnless { line.wireless }
+        val serial = if (online && details == null) null else details?.serial ?: cableSerial
         if (serial == null) {
-            if (line.state == DeviceState.ONLINE) warnings += "cannot identify the phone at ${line.serial}"
+            if (online) warnings += "cannot identify the phone at ${line.serial}"
             return null
         }
         return FoundDevice(
@@ -52,17 +64,7 @@ class AdbProvider(
         )
     }
 
-    private fun runningAvd(line: AdbLine, warnings: MutableList<String>): FoundDevice? {
-        val avd = attempt { adb("-s", line.serial, "emu", "avd", "name") }?.lines()?.first()?.trim()
-        if (avd == null || !avdName.matches(avd)) {
-            warnings += "cannot read the AVD name of ${line.serial}"
-            return null
-        }
-        val details = details(line)
-        return FoundDevice("android:avd:$avd", DeviceKind.ANDROID_EMU, line.serial, avd, details?.os, details?.apiLevel, line.state)
-    }
-
-    private fun stoppedAvds(running: List<String>, warnings: MutableList<String>): List<FoundDevice> {
+    private fun stoppedAvds(attached: List<String>, warnings: MutableList<String>): List<FoundDevice> {
         if (emulator == null) return emptyList()
         val listed = try {
             runner.run(listOf("$emulator", "-list-avds"))
@@ -71,21 +73,30 @@ class AdbProvider(
             return emptyList()
         }
         // The tool also prints log lines, which are never a valid AVD name.
-        return listed.lines().map { it.trim() }.filter { avdName.matches(it) && it !in running }
-            .map { FoundDevice("android:avd:$it", DeviceKind.ANDROID_EMU, it, it, null, null, DeviceState.SHUTDOWN) }
+        return listed.lines().map { it.trim() }.filter { avdName.matches(it) && avdId(it) !in attached }
+            .map { FoundDevice(avdId(it), DeviceKind.ANDROID_EMU, it, it, null, null, DeviceState.SHUTDOWN) }
     }
 
-    private class Details(val model: String?, val os: String?, val apiLevel: Int?, val serial: String?)
+    private class Details(
+        val model: String?,
+        val os: String?,
+        val apiLevel: Int?,
+        val serial: String?,
+        val emulator: Boolean,
+        val avd: String?,
+    )
 
+    /** Null when the device does not answer. */
     private fun details(line: AdbLine): Details? {
-        if (line.state != DeviceState.ONLINE) return null
-        val script = listOf("ro.product.model", "ro.build.version.release", "ro.build.version.sdk", "ro.serialno").joinToString("; ") { "getprop $it" }
-        val values = attempt { adb("-s", line.serial, "shell", script) }?.lines()?.map { it.trim().ifEmpty { null } } ?: return null
+        val output = attempt { adb("-s", line.serial, "shell", properties.joinToString("; ") { "getprop $it" }) } ?: return null
+        val values = properties.zip(output.lines().map { it.trim() }).toMap().filterValues { it.isNotEmpty() }
         return Details(
-            model = values.getOrNull(0),
-            os = values.getOrNull(1)?.let { "Android $it" },
-            apiLevel = values.getOrNull(2)?.toIntOrNull(),
-            serial = values.getOrNull(3),
+            model = values["ro.product.model"],
+            os = values["ro.build.version.release"]?.let { "Android $it" },
+            apiLevel = values["ro.build.version.sdk"]?.toIntOrNull(),
+            serial = values["ro.serialno"]?.takeUnless { it == "unknown" },
+            emulator = values["ro.hardware"] in setOf("ranchu", "goldfish"),
+            avd = values["ro.boot.qemu.avd_name"] ?: values["ro.kernel.qemu.avd_name"],
         )
     }
 
@@ -100,12 +111,24 @@ class AdbProvider(
 
     private companion object {
         val avdName = Regex("[A-Za-z0-9._-]+")
+        val properties = listOf(
+            "ro.product.model",
+            "ro.build.version.release",
+            "ro.build.version.sdk",
+            "ro.serialno",
+            "ro.hardware",
+            "ro.boot.qemu.avd_name",
+            "ro.kernel.qemu.avd_name",
+        )
+
+        fun avdId(name: String) = "android:avd:$name"
     }
 }
 
 /** One device line of `adb devices -l`. */
 private class AdbLine(val serial: String, val state: DeviceState, val model: String?) {
-    val wireless = ':' in serial || "._adb-tls-connect." in serial
+    val localEmulator = serial.startsWith("emulator-")
+    val wireless = ':' in serial || "._adb" in serial
 
     companion object {
         // A wireless serial can hold a space, so the known states mark where it ends.

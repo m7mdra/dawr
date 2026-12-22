@@ -28,7 +28,7 @@ cli/build/install/dawr/bin/dawr status --json
 | --- | --- |
 | `dawr list` | Finds the devices, then lists them with their state and holder |
 | `dawr status` | Shows devices, leases, the queue and the last events from the ledger |
-| `dawr add ID --kind K --name N` | Registers a device by hand, such as this computer |
+| `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
 
 Each one takes `--json`.
 
@@ -41,6 +41,8 @@ Each one takes `--json`.
 | `devicectl` | iPhones and iPads | Xcode |
 
 Dawr looks for the tools on `PATH`, then in the Android SDK. A source that is not installed is skipped. When one fails, `dawr list` prints a line on stderr and its devices keep their last state.
+
+Phones, emulators and simulators cannot be added by hand, so each one has a single entry. A phone goes by its hardware serial on cable and Wi-Fi alike.
 
 A device that is no longer found is `offline`. An AVD has no OS until it has run once.
 

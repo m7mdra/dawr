@@ -8,7 +8,8 @@ import kotlin.io.path.createTempFile
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
 
-class ToolFailedException(message: String) : Exception(message)
+/** [exitCode] is null when the tool did not start or did not finish. */
+class ToolFailedException(message: String, val exitCode: Int? = null) : Exception(message)
 
 /** Runs a tool and returns what it printed. Throws [ToolFailedException] when the tool fails. */
 fun interface CommandRunner {
@@ -27,7 +28,7 @@ class SystemCommandRunner(private val timeout: Duration = Duration.ofSeconds(20)
             }
             if (process.exitValue() != 0) {
                 val reason = (errors.readText().lines() + output.readText().lines()).firstOrNull { it.isNotBlank() }
-                throw ToolFailedException("exit code ${process.exitValue()}" + reason?.let { ": ${it.trim()}" }.orEmpty())
+                throw ToolFailedException("exit code ${process.exitValue()}" + reason?.let { ": ${it.trim()}" }.orEmpty(), process.exitValue())
             }
             output.readText()
         }

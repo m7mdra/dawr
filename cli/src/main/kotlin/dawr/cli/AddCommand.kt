@@ -21,12 +21,12 @@ internal class AddCommand(
     private val clock: Clock,
     private val out: (String) -> Unit,
 ) : CliktCommand(name = "add") {
-    private val nativeId by argument("ID", help = "What the device's own tool calls it").validate { require(it.isNotBlank()) { "must not be blank" } }
-    private val kind by option("--kind", help = "Kind of device").choice(DeviceKind.entries.associateBy { it.id }).required()
+    private val nativeId by argument("ID", help = "Id of the computer, such as its host name").validate { require(it.isNotBlank()) { "must not be blank" } }
+    private val kind by option("--kind", help = "Kind of device. Dawr finds the other kinds by itself").choice(DeviceKind.entries.filter { it.addedByHand }.associateBy { it.id }).required()
     private val name by option("--name", help = "Name to show").required().validate { require(it.isNotBlank()) { "must not be blank" } }
     private val json by option("--json", help = "Print JSON").flag()
 
-    override fun help(context: Context) = "Registers a device by hand, such as this computer."
+    override fun help(context: Context) = "Registers a computer, such as this one."
 
     override fun run() {
         val device = try {

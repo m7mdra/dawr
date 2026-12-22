@@ -8,6 +8,9 @@ enum class DeviceKind(val id: String, val platform: String) {
     DESKTOP("desktop", "desktop"),
     ;
 
+    /** No source finds these. The others come only from a source, so one device cannot get a second entry by hand. */
+    val addedByHand get() = this == DESKTOP
+
     companion object {
         fun of(id: String) = entries.first { it.id == id }
     }

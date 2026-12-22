@@ -8,6 +8,7 @@ import kotlin.io.path.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SystemCommandRunnerTest {
@@ -39,6 +40,7 @@ class SystemCommandRunnerTest {
         val failure = assertFailsWith<ToolFailedException> { sh("echo; echo 'cannot connect' >&2; echo more >&2; exit 3") }
 
         assertEquals("exit code 3: cannot connect", failure.message)
+        assertEquals(3, failure.exitCode)
     }
 
     @Test
@@ -53,6 +55,7 @@ class SystemCommandRunnerTest {
         val took = seconds {
             val failure = assertFailsWith<ToolFailedException> { sh("sleep $marker; true") }
             assertEquals("no answer in 2 seconds", failure.message)
+            assertNull(failure.exitCode)
         }
 
         assertTrue(took < 5, "took $took seconds")

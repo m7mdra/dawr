@@ -123,8 +123,8 @@ class AcceptanceTest {
             case "$*" in
               "devices -l") printf 'List of devices attached\n%s\n%s\n' 'emulator-5554 device transport_id:1' '$phone' ;;
               "-s emulator-5554 emu avd name") printf 'Pixel_7\r\nOK\r\n' ;;
-              "-s PHONE0001 shell "*) printf 'SM-G991B\n14\n34\nPHONE0001\n' ;;
-              "-s emulator-5554 shell "*) printf 'sdk\n16\n36\nX\n' ;;
+              "-s PHONE0001 shell "*) printf 'SM-G991B\n14\n34\nPHONE0001\nqcom\n\n\n' ;;
+              "-s emulator-5554 shell "*) printf 'sdk\n16\n36\nX\nranchu\nPixel_7\n\n' ;;
               *) exit 1 ;;
             esac
             """.trimIndent()
@@ -160,7 +160,10 @@ class AcceptanceTest {
             first,
         )
         assertContains(second, Regex("android:PHONE0001 .* offline "))
-        val calls = temp.resolve("calls").readLines()
-        assertTrue(calls.none { call -> listOf("install", "boot", "input", "kill", "push").any { it in call } }, calls.joinToString("\n"))
+        val readOnly = Regex(
+            "adb devices -l|adb -s \\S+ emu avd name|adb -s \\S+ shell getprop [a-z._]+(; getprop [a-z._]+)*|emulator -list-avds|" +
+                "xcrun --find \\w+|xcrun simctl list devices -j|xcrun devicectl list devices --json-output \\S+",
+        )
+        assertEquals(emptyList(), temp.resolve("calls").readLines().filterNot(readOnly::matches))
     }
 }

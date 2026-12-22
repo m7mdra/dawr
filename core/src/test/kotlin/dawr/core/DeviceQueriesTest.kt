@@ -165,20 +165,20 @@ class DeviceQueriesTest {
     }
 
     @Test
-    fun `one device cannot be registered twice`() = withLedger { ledger ->
-        ledger.refreshDevices(listOf(adb(phone)), now = 100)
+    fun `one computer cannot be registered under two names`() = withLedger { ledger ->
+        ledger.addDevice("this-mac", DESKTOP, "Mac mini", now = 100)
 
-        val failure = assertFailsWith<NativeIdTakenException> { ledger.addDevice("PHONE0001", ANDROID_REAL, "My phone", now = 200) }
+        val failure = assertFailsWith<NativeIdTakenException> { ledger.addDevice("This-Mac", DESKTOP, "Other name", now = 200) }
 
-        assertEquals("PHONE0001 is already registered as android:PHONE0001.", failure.message)
-        assertEquals(listOf(phone.id), ledger.listDevices().map { it.device.id })
+        assertEquals("This-Mac is already registered as manual:Mac mini.", failure.message)
+        assertEquals(listOf("manual:Mac mini"), ledger.listDevices().map { it.device.id })
     }
 
     @Test
-    fun `a source does not list a device again that was added by hand`() = withLedger { ledger ->
-        val byHand = ledger.addDevice("PHONE0001", ANDROID_REAL, "My phone", now = 100)
-        ledger.refreshDevices(listOf(adb(phone)), now = 200)
-
-        assertEquals(listOf(byHand), ledger.listDevices().map { it.device })
+    fun `a kind that Dawr finds by itself cannot be added by hand`() = withLedger { ledger ->
+        DeviceKind.entries.filter { it != DESKTOP }.forEach { kind ->
+            assertFailsWith<IllegalArgumentException> { ledger.addDevice("PHONE0001", kind, "My phone", now = 100) }
+        }
+        assertEquals(emptyList(), ledger.listDevices())
     }
 }

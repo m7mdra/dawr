@@ -24,9 +24,14 @@ fun Ledger.listDevices(): List<ListedDevice> = read { db ->
 }
 
 /** Registers a device by hand. The same name again updates it. */
-fun Ledger.addDevice(nativeId: String, kind: DeviceKind, name: String, now: Long): Device = write { db ->
+fun Ledger.addDevice(nativeId: String, kind: DeviceKind, name: String, now: Long): Device {
+    require(kind.addedByHand) { "Dawr finds ${kind.id} devices by itself." }
+    return write { db -> add(db, nativeId, kind, name, now) }
+}
+
+private fun add(db: Connection, nativeId: String, kind: DeviceKind, name: String, now: Long): Device {
     val id = "manual:$name"
-    db.query("SELECT id FROM devices WHERE native_id = ? AND id <> ?", nativeId, id) { it.getString("id") }
+    db.query("SELECT id FROM devices WHERE native_id = ? COLLATE NOCASE AND id <> ?", nativeId, id) { it.getString("id") }
         .firstOrNull()?.let { throw NativeIdTakenException(nativeId, it) }
     db.execute(
         """
@@ -36,7 +41,7 @@ fun Ledger.addDevice(nativeId: String, kind: DeviceKind, name: String, now: Long
         id, kind.id, nativeId, name, DeviceState.ONLINE.id, now,
     )
     db.record(Event(now, "device_added", id))
-    devices(db).first { it.id == id }
+    return devices(db).first { it.id == id }
 }
 
 private fun askAll(providers: List<DeviceProvider>): List<Pair<DeviceProvider, Discovery>> {
@@ -57,12 +62,10 @@ private fun ask(provider: DeviceProvider): Discovery? =
 
 private fun store(db: Connection, kinds: Set<DeviceKind>, discovery: Discovery, now: Long) {
     val known = devices(db).associateBy { it.id }
-    val manual = db.query("SELECT id, native_id FROM devices WHERE manual = 1") { it.getString("id") to it.getString("native_id") }.toMap()
-    val found = discovery.devices.filter { it.nativeId !in manual.values }
-    found.forEach { device -> known[device.id]?.let { update(db, it, device, now) } ?: insert(db, device, now) }
+    discovery.devices.forEach { device -> known[device.id]?.let { update(db, it, device, now) } ?: insert(db, device, now) }
     if (discovery.warnings.isNotEmpty()) return
-    val present = found.map { it.id }.toSet()
-    known.values.filter { it.kind in kinds && it.id !in present && it.id !in manual }.forEach { setState(db, it, DeviceState.OFFLINE, now) }
+    val present = discovery.devices.map { it.id }.toSet()
+    known.values.filter { it.kind in kinds && it.id !in present }.forEach { setState(db, it, DeviceState.OFFLINE, now) }
 }
 
 private fun insert(db: Connection, device: FoundDevice, now: Long) = db.execute(

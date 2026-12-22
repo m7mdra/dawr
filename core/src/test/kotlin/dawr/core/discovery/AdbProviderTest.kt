@@ -17,8 +17,13 @@ import kotlin.test.assertFalse
 class AdbProviderTest {
     private val header = "List of devices attached\n"
 
-    private fun properties(serial: String) =
-        "adb -s $serial shell getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.serialno"
+    private fun properties(serial: String) = "adb -s $serial shell " + listOf(
+        "ro.product.model", "ro.build.version.release", "ro.build.version.sdk", "ro.serialno",
+        "ro.hardware", "ro.boot.qemu.avd_name", "ro.kernel.qemu.avd_name",
+    ).joinToString("; ") { "getprop $it" }
+
+    private fun values(model: String, release: Int, api: Int, serial: String, hardware: String = "qcom", avd: String = "", oldAvd: String = "") =
+        listOf(model, release, api, serial, hardware, avd, oldAvd).joinToString("") { "$it\r\n" }
 
     private fun discover(vararg answers: Pair<String, String>, emulator: String? = "/sdk/emulator") =
         AdbProvider(Path("/sdk/adb"), emulator?.let(::Path), tools(*answers)).discover()
@@ -30,8 +35,8 @@ class AdbProviderTest {
                 "emulator-5554          device product:sdk_gphone64_arm64 model:sdk_gphone64_arm64 device:emu64a transport_id:1\n" +
                 "PHONE0001              device usb:1-1 product:o1s model:SM_G991B device:o1s transport_id:2\n\n",
             "adb -s emulator-5554 emu avd name" to "Pixel_7\r\nOK\r\n",
-            properties("emulator-5554") to "sdk_gphone64_arm64\n16\n36\nEMULATOR36X\n",
-            properties("PHONE0001") to "SM-G991B\n14\n34\nPHONE0001\n",
+            properties("emulator-5554") to values("sdk_gphone64_arm64", 16, 36, "EMULATOR36X", "ranchu"),
+            properties("PHONE0001") to values("SM-G991B", 14, 34, "PHONE0001"),
             "emulator -list-avds" to "INFO    | Storing crashdata in: /tmp/x\nPixel_7\nTablet-API.34\n",
         )
 
@@ -72,9 +77,9 @@ class AdbProviderTest {
                 "$wifi device product:o1s model:SM_G991B device:o1s transport_id:1\n" +
                 "10.0.0.5:5555          device product:p model:P device:p transport_id:3\n" +
                 "PHONE0001              device usb:1-1 product:o1s model:SM_G991B device:o1s transport_id:2\n",
-            properties(wifi) to "SM-G991B\n14\n34\nPHONE0001\n",
-            properties("PHONE0001") to "SM-G991B\n14\n34\nPHONE0001\n",
-            properties("10.0.0.5:5555") to "P\n15\n35\nPHONE0002\n",
+            properties(wifi) to values("SM-G991B", 14, 34, "PHONE0001"),
+            properties("PHONE0001") to values("SM-G991B", 14, 34, "PHONE0001"),
+            properties("10.0.0.5:5555") to values("P", 15, 35, "PHONE0002"),
             "emulator -list-avds" to "",
         )
 
@@ -88,7 +93,7 @@ class AdbProviderTest {
     fun `a working Wi-Fi connection wins over an unauthorized cable`() {
         val found = discover(
             "adb devices -l" to header + "PHONE0001 unauthorized usb:1-1 transport_id:2\n10.0.0.5:5555 device model:P transport_id:3\n",
-            properties("10.0.0.5:5555") to "P\n15\n35\nPHONE0001\n",
+            properties("10.0.0.5:5555") to values("P", 15, 35, "PHONE0001"),
             "emulator -list-avds" to "",
         )
 
@@ -108,7 +113,7 @@ class AdbProviderTest {
     fun `an emulator without a readable name hides no other device and no AVD is called stopped`() {
         val found = discover(
             "adb devices -l" to header + "emulator-5554 offline transport_id:1\nPHONE0001 device usb:1-1 model:P transport_id:2\n",
-            properties("PHONE0001") to "P\n14\n34\nPHONE0001\n",
+            properties("PHONE0001") to values("P", 14, 34, "PHONE0001"),
             "emulator -list-avds" to "Pixel_7\n",
         )
 
@@ -117,13 +122,88 @@ class AdbProviderTest {
     }
 
     @Test
-    fun `an online phone whose details fail is still online`() {
+    fun `an online phone whose details fail is left out with a warning`() {
+        val found = discover("adb devices -l" to header + "PHONE0001 device usb:1-1 model:SM_G991B transport_id:2\n", "emulator -list-avds" to "Pixel_7\n")
+
+        assertEquals(Discovery(emptyList(), listOf("cannot identify the phone at PHONE0001")), found)
+    }
+
+    @Test
+    fun `a phone whose cable serial differs from its hardware serial is still one device`() {
         val found = discover(
-            "adb devices -l" to header + "PHONE0001 device usb:1-1 model:SM_G991B transport_id:2\n",
+            "adb devices -l" to header + "CABLE1 device usb:1-1 model:P transport_id:1\nadb-PHONE0001-abc._adb._tcp device model:P transport_id:2\n",
+            properties("CABLE1") to values("P", 14, 34, "PHONE0001"),
+            properties("adb-PHONE0001-abc._adb._tcp") to values("P", 14, 34, "PHONE0001"),
             "emulator -list-avds" to "",
         )
 
-        assertEquals(listOf(FoundDevice("android:PHONE0001", ANDROID_REAL, "PHONE0001", "SM G991B", null, null, ONLINE)), found.devices)
+        assertEquals(listOf("android:PHONE0001" to "CABLE1"), found.devices.map { it.id to it.nativeId })
+    }
+
+    @Test
+    fun `a phone without a hardware serial goes by its cable serial, and is left out on Wi-Fi`() {
+        val found = discover(
+            "adb devices -l" to header + "CABLE1 device usb:1-1 transport_id:1\n10.0.0.5:5555 device transport_id:2\n",
+            properties("CABLE1") to values("P", 14, 34, ""),
+            properties("10.0.0.5:5555") to values("P", 14, 34, "unknown"),
+            "emulator -list-avds" to "",
+        )
+
+        assertEquals(listOf("android:CABLE1"), found.devices.map { it.id })
+        assertEquals(listOf("cannot identify the phone at 10.0.0.5:5555"), found.warnings)
+    }
+
+    @Test
+    fun `an emulator that is also connected by address is one device`() {
+        val found = discover(
+            "adb devices -l" to header + "127.0.0.1:5555 device model:sdk transport_id:1\nemulator-5554 device model:sdk transport_id:2\n",
+            "adb -s emulator-5554 emu avd name" to "Pixel_7\nOK\n",
+            properties("emulator-5554") to values("sdk", 16, 36, "EMULATOR36X", "ranchu", "Pixel_7"),
+            properties("127.0.0.1:5555") to values("sdk", 16, 36, "EMULATOR36X", "ranchu", "Pixel_7"),
+            "emulator -list-avds" to "Pixel_7\n",
+        )
+
+        assertEquals(listOf(FoundDevice("android:avd:Pixel_7", ANDROID_EMU, "emulator-5554", "Pixel_7", "Android 16", 36, ONLINE)), found.devices)
+    }
+
+    @Test
+    fun `an emulator connected only by address goes by its AVD, on old system images too`() {
+        val found = discover(
+            "adb devices -l" to header + "127.0.0.1:5555 device model:sdk transport_id:1\n127.0.0.1:5557 device model:sdk transport_id:2\n",
+            properties("127.0.0.1:5555") to values("sdk", 16, 36, "EMULATOR36X", "ranchu", "Pixel_7"),
+            properties("127.0.0.1:5557") to values("sdk", 9, 28, "EMULATOR28X", "ranchu", "", "Old_AVD"),
+            "emulator -list-avds" to "Pixel_7\nOld_AVD\n",
+        )
+
+        assertEquals(
+            listOf(Triple("android:avd:Pixel_7", "127.0.0.1:5555", ONLINE), Triple("android:avd:Old_AVD", "127.0.0.1:5557", ONLINE)),
+            found.devices.map { Triple(it.id, it.nativeId, it.state) },
+        )
+    }
+
+    @Test
+    fun `an emulator by address without a name is never listed as a phone`() {
+        val found = discover(
+            "adb devices -l" to header + "127.0.0.1:5555 device model:sdk transport_id:1\n",
+            properties("127.0.0.1:5555") to values("sdk", 16, 36, "EMULATOR36X", "ranchu"),
+            "emulator -list-avds" to "Pixel_7\n",
+        )
+
+        assertEquals(Discovery(emptyList(), listOf("cannot read the AVD name of 127.0.0.1:5555")), found)
+    }
+
+    @Test
+    fun `two running copies of one AVD are one device, the online one with the lowest port`() {
+        fun nativeId(first: String, second: String, third: String): List<String> = discover(
+            "adb devices -l" to header + "emulator-5558 $third\nemulator-5556 $second\nemulator-5554 $first\n",
+            *listOf("emulator-5554", "emulator-5556", "emulator-5558").flatMap {
+                listOf("adb -s $it emu avd name" to "Pixel_7\nOK\n", properties(it) to values("sdk", 16, 36, "EMULATOR36X", "ranchu", "Pixel_7"))
+            }.toTypedArray(),
+            "emulator -list-avds" to "Pixel_7\n",
+        ).devices.map { it.nativeId }
+
+        assertEquals(listOf("emulator-5554"), nativeId("device", "device", "device"))
+        assertEquals(listOf("emulator-5556"), nativeId("offline", "device", "device"))
     }
 
     @Test

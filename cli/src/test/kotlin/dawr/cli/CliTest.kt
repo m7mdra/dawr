@@ -229,15 +229,24 @@ class CliTest {
     }
 
     @Test
-    fun `add refuses a device that is already listed`() {
-        found = { Discovery(listOf(pixel)) }
-        dawr("list")
+    fun `add refuses a second name for the same computer`() {
+        dawr("add", "this-mac", "--kind", "desktop", "--name", "Mac mini")
 
-        val run = dawr("add", "emulator-5554", "--kind", "android_emu", "--name", "Mine")
+        val run = dawr("add", "this-mac", "--kind", "desktop", "--name", "Other")
 
         assertEquals(64, run.code)
-        assertContains(run.err, "emulator-5554 is already registered as android:avd:Pixel_7.")
-        assertFalse("manual:" in dawr("list").out)
+        assertContains(run.err, "this-mac is already registered as manual:Mac mini.")
+        assertFalse("Other" in dawr("list").out)
+    }
+
+    @Test
+    fun `add refuses the kinds that Dawr finds by itself`() {
+        listOf("android_emu", "android_real", "ios_sim", "ios_real").forEach { kind ->
+            val run = dawr("add", "PHONE0001", "--kind", kind, "--name", "Mine")
+            assertEquals(64, run.code)
+            assertContains(run.err, "choose from desktop")
+        }
+        assertEquals("No devices found.\n", dawr("list").out)
     }
 
     @Test

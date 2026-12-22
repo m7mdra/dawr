@@ -84,9 +84,34 @@ class AppleProvidersTest {
     fun `a Mac without Xcode, or no Mac, has no Apple source`() {
         assertTrue(SimctlProvider(xcrun, tools("xcrun --find simctl" to "/x")).isAvailable())
         assertTrue(DevicectlProvider(xcrun, tools("xcrun --find devicectl" to "/x")).isAvailable())
-        assertFalse(SimctlProvider(xcrun, tools()).isAvailable())
-        assertFalse(DevicectlProvider(xcrun, tools()).isAvailable())
+        val withoutXcode = CommandRunner { throw ToolFailedException("exit code 72", exitCode = 72) }
+        assertFalse(SimctlProvider(xcrun, withoutXcode).isAvailable())
+        assertFalse(DevicectlProvider(xcrun, withoutXcode).isAvailable())
         assertFalse(SimctlProvider(null, tools()).isAvailable())
         assertFalse(DevicectlProvider(null, tools()).isAvailable())
+    }
+
+    @Test
+    fun `an xcrun that hangs is a failure, not a missing Xcode`() {
+        val hanging = CommandRunner { throw ToolFailedException("no answer in 20 seconds") }
+
+        assertFailsWith<ToolFailedException> { SimctlProvider(xcrun, hanging).isAvailable() }
+        assertFailsWith<ToolFailedException> { DevicectlProvider(xcrun, hanging).isAvailable() }
+    }
+
+    private fun iPhone(connection: String, visibility: String = "default") = devicectl(
+        """{"result":{"devices":[{"visibilityClass":"$visibility","connectionProperties":{$connection},"hardwareProperties":{"udid":"U1","platform":"iOS"}}]}}""",
+    ).devices.map { it.state }
+
+    @Test
+    fun `an iPhone is offline when its tunnel is unavailable or it has no transport`() {
+        assertEquals(listOf(ONLINE), iPhone(""""pairingState":"paired","tunnelState":"disconnected","transportType":"wired""""))
+        assertEquals(listOf(OFFLINE), iPhone(""""pairingState":"paired","tunnelState":"unavailable","transportType":"wired""""))
+        assertEquals(listOf(OFFLINE), iPhone(""""pairingState":"paired","tunnelState":"disconnected""""))
+    }
+
+    @Test
+    fun `a simulator is skipped by its visibility class alone`() {
+        assertEquals(emptyList(), iPhone(""""pairingState":"paired","tunnelState":"connected","transportType":"sameMachine"""", visibility = "simulators"))
     }
 }
