@@ -43,11 +43,11 @@ internal fun Ledger.look(providers: List<DeviceProvider>, startedAt: Instant): R
         answers.flatMap { answer -> answer.discovery?.let { store(db, answer.provider.kinds, it, startedAt.epochSecond) }.orEmpty() }
     }
     val warnings = answers.flatMap { answer -> answer.warnings.map { "${answer.provider.name}: ${it.replace(Regex("\\s+"), " ")}" } }
-    return Refresh(startedAt, answered.toSet(), warnings)
+    return Refresh(startedAt, answered.toSet(), warnings, answers.filterNot { it.available }.map { it.provider.name }.toSet())
 }
 
 /** Without a [discovery] the source is missing or failed, so its devices keep their last state. */
-private class Answer(val provider: DeviceProvider, val discovery: Discovery?, val warnings: List<String>)
+private class Answer(val provider: DeviceProvider, val available: Boolean, val discovery: Discovery?, val warnings: List<String>)
 
 private fun askAll(providers: List<DeviceProvider>): List<Answer> {
     if (providers.isEmpty()) return emptyList()
@@ -58,10 +58,11 @@ private fun askAll(providers: List<DeviceProvider>): List<Answer> {
 
 private fun ask(provider: DeviceProvider): Answer =
     try {
-        val discovery = if (provider.isAvailable()) provider.discover() else null
-        Answer(provider, discovery, discovery?.warnings.orEmpty())
+        val available = provider.isAvailable()
+        val discovery = if (available) provider.discover() else null
+        Answer(provider, available, discovery, discovery?.warnings.orEmpty())
     } catch (failure: Exception) {
-        Answer(provider, null, listOf(failure.message ?: failure.javaClass.simpleName))
+        Answer(provider, available = true, null, listOf(failure.message ?: failure.javaClass.simpleName))
     }
 
 /** Returns the ids of the devices that were found. */

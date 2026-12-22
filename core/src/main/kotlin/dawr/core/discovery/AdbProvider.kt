@@ -107,16 +107,17 @@ class AdbProvider(
         val avd: String?,
     )
 
-    /** Null when the device does not answer. */
+    /** Null when the device does not answer. Without its hardware nothing tells an emulator from a phone. */
     private fun details(line: AdbLine): Details? {
         val output = attempt { adb("-s", line.serial, "shell", properties.joinToString("; ") { "getprop $it" }) } ?: return null
         val values = properties.zip(output.lines().map { it.trim() }).toMap().filterValues { it.isNotEmpty() }
+        val hardware = values["ro.hardware"] ?: return null
         return Details(
             model = values["ro.product.model"],
             os = values["ro.build.version.release"]?.let { "Android $it" },
             apiLevel = values["ro.build.version.sdk"]?.toIntOrNull(),
             serial = values["ro.serialno"]?.takeUnless { it == "unknown" },
-            emulator = values["ro.hardware"] in setOf("ranchu", "goldfish"),
+            emulator = hardware in setOf("ranchu", "goldfish"),
             avd = values["ro.boot.qemu.avd_name"] ?: values["ro.kernel.qemu.avd_name"],
         )
     }

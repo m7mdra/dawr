@@ -51,6 +51,10 @@ class AcceptanceTest {
         return Running(process, output)
     }
 
+    private fun sql(statement: String) = DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
+        db.createStatement().use { it.execute(statement) }
+    }
+
     private class Running(private val process: Process, private val output: Path) {
         fun finish(): Pair<Int, String> {
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
@@ -88,11 +92,7 @@ class AcceptanceTest {
     @Test
     fun `names keep their characters in a plain C locale`() {
         start("status").finish()
-        DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
-            db.createStatement().use {
-                it.execute("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('ios:1', 'ios_real', '1', 'Sam\u2019s iPhone', 'online', 1)")
-            }
-        }
+        sql("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('ios:1', 'ios_real', '1', 'Sam\u2019s iPhone', 'online', 1)")
 
         val (code, output) = start("status", "--json", env = mapOf("LC_ALL" to "C")).finish()
 
@@ -210,9 +210,9 @@ class AcceptanceTest {
         assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
         onePhone()
 
-        assertEquals(0, start("claim", env = mapOf("DAWR_IDLE_SECS" to "2")).finish().first)
+        assertEquals(0, start("claim", env = mapOf("DAWR_IDLE_SECS" to "600")).finish().first)
         assertEquals(3, start("claim").finish().first)
-        Thread.sleep(2_100)
+        sql("UPDATE leases SET last_activity = last_activity - 600")
 
         assertEquals(0, start("claim").finish().first)
         assertContains(start("status").finish().second, "idle_expired")
