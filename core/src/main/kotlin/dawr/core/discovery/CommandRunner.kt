@@ -21,9 +21,14 @@ class SystemCommandRunner(private val timeout: Duration = Duration.ofSeconds(20)
         withTempFile { errors ->
             val process = start(command, output, errors)
             process.outputStream.close()
-            if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                process.descendants().forEach { it.destroyForcibly() }
-                process.destroyForcibly()
+            val finished = try {
+                process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)
+            } catch (stopped: InterruptedException) {
+                kill(process)
+                throw stopped
+            }
+            if (!finished) {
+                kill(process)
                 throw ToolFailedException("no answer in ${timeout.toSeconds()} seconds")
             }
             if (process.exitValue() != 0) {
@@ -32,6 +37,11 @@ class SystemCommandRunner(private val timeout: Duration = Duration.ofSeconds(20)
             }
             output.readText()
         }
+    }
+
+    private fun kill(process: Process) {
+        process.descendants().forEach { it.destroyForcibly() }
+        process.destroyForcibly()
     }
 
     // Files, not pipes: a server that the tool leaves behind, such as adb's, keeps its pipes open.

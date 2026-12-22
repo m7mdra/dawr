@@ -13,7 +13,6 @@ import dawr.core.ExitCode
 import dawr.core.Ledger
 import dawr.core.reap
 import java.time.Clock
-import java.time.Duration
 
 /** Parses the arguments, runs one command and returns its exit code. */
 class Cli(
@@ -22,10 +21,10 @@ class Cli(
     private val out: (String) -> Unit,
     private val err: (String) -> Unit,
     private val providers: List<DeviceProvider>,
-    private val pause: Duration = Duration.ofSeconds(1),
+    private val timing: Timing = Timing(),
 ) {
     fun run(args: List<String>): Int {
-        val waiter = Waiter(providers, clock, err, pause)
+        val waiter = Waiter(::openLedger, providers, clock, err, timing)
         val root = DawrCommand().subcommands(
             ListCommand(::openLedger, providers, clock, out, err),
             StatusCommand(::openLedger, clock, out),

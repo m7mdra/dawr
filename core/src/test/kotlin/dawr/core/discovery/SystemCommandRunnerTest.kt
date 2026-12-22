@@ -49,6 +49,20 @@ class SystemCommandRunnerTest {
     }
 
     @Test
+    fun `an interrupted caller stops its tool`() {
+        val marker = "5${System.nanoTime() % 100_000_000}"
+        val caller = Thread { runCatching { SystemCommandRunner().run(listOf("/bin/sh", "-c", "sleep $marker; true")) } }.apply { start() }
+        fun runs() = ProcessHandle.allProcesses().anyMatch { marker in it.info().commandLine().orElse("") }
+        while (!runs()) Thread.sleep(20)
+
+        caller.interrupt()
+        caller.join(2_000)
+
+        Thread.sleep(200)
+        assertTrue(!caller.isAlive && !runs())
+    }
+
+    @Test
     fun `a tool that hangs is stopped with its children`() {
         val marker = "3${System.nanoTime() % 100_000_000}"
 

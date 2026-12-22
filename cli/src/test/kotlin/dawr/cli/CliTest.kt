@@ -1,18 +1,25 @@
 package dawr.cli
 
+import dawr.core.DawrHome
 import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import dawr.core.Ledger
+import dawr.core.grantQueue
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.sql.DriverManager
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -41,6 +48,13 @@ class CliTest {
 
     @Volatile private var now = 10_000L
     private var env = mapOf("DAWR_OWNER" to "login-tests")
+    @Volatile private var timing = Timing(pause = Duration.ofMillis(20))
+
+    private val clock = object : Clock() {
+        override fun instant(): Instant = Instant.ofEpochSecond(now)
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+        override fun withZone(zone: ZoneId) = this
+    }
 
     private fun claimed(vararg args: String): String {
         val run = dawr("claim", *args)
@@ -51,8 +65,7 @@ class CliTest {
     private fun dawr(vararg args: String): Run {
         val out = StringBuilder()
         val err = StringBuilder()
-        val clock = Clock.fixed(Instant.ofEpochSecond(now), ZoneOffset.UTC)
-        val code = Cli(mapOf("DAWR_HOME" to home.toString()) + env, clock, out::appendLine, err::appendLine, listOf(Fake { found() }), pause = Duration.ofMillis(20)).run(args.toList())
+        val code = Cli(mapOf("DAWR_HOME" to home.toString()) + env, clock, out::appendLine, err::appendLine, listOf(Fake { found() }), timing).run(args.toList())
         return Run(code, out.toString(), err.toString())
     }
 
@@ -599,6 +612,162 @@ class CliTest {
         dawr("list")
 
         assertEquals(0 to "dawr: adb: cannot connect\n", waiting.soon().let { it.code to it.err })
+    }
+
+    private val gates = CopyOnWriteArrayList<CountDownLatch>()
+
+    /** Opens at the end of the test at the latest, so a failed test does not leave a thread behind. */
+    private fun gate() = CountDownLatch(1).also { gates += it }
+
+    @AfterEach
+    fun openGates() = gates.forEach { it.countDown() }
+
+    private val never = Duration.ofDays(1)
+    private val often = Duration.ofMillis(100)
+
+    private fun onlyLooks(first: Duration = never, others: Duration = never) {
+        timing = Timing(pause = Duration.ofMillis(20), firstLooksEvery = first, othersLookEvery = others)
+    }
+
+    @Test
+    fun `a wait looks again when a lease ends`() {
+        onlyLooks()
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        val (waiting) = together({ dawr("wait", "--ticket", ticket) })
+        Thread.sleep(300)
+
+        dawr("release", holder)
+
+        assertEquals(0, waiting.soon().code)
+    }
+
+    @Test
+    fun `a lease that ends during a look leads to another look`() {
+        onlyLooks()
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        val inLook = gate()
+        val goOn = gate()
+        found = { inLook.countDown(); goOn.await(); found = { Discovery(listOf(pixel)) }; Discovery(emptyList()) }
+        val (waiting) = together({ dawr("wait", "--ticket", ticket) })
+        inLook.await()
+
+        dawr("release", holder)
+        Thread.sleep(100)
+        goOn.countDown()
+
+        assertEquals(0, waiting.soon().code)
+    }
+
+    @Test
+    fun `the first wait finds a device that comes back later`() {
+        onlyLooks(first = often)
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        found = { error("cannot connect") }
+        val (waiting) = together({ dawr("wait", "--ticket", ticket) })
+        dawr("release", holder)
+        Thread.sleep(300)
+
+        found = { Discovery(listOf(pixel)) }
+
+        assertEquals(0, waiting.soon().code)
+    }
+
+    @Test
+    fun `a later wait finds a device that the first one does not want`() {
+        onlyLooks(others = often)
+        found = { Discovery(listOf(pixel, tablet)) }
+        val holder = claimed("--device", "Pixel")
+        claimed("--device", "Tablet")
+        val first = queued("--device", "Tablet")
+        val second = queued("--device", "Pixel")
+        found = { error("cannot connect") }
+        val (one, two) = together({ dawr("wait", "--ticket", first) }, { dawr("wait", "--ticket", second) })
+        dawr("release", holder)
+        Thread.sleep(300)
+
+        found = { Discovery(listOf(pixel, tablet)) }
+
+        assertEquals(0, two.soon().code)
+        assertFalse(one.isDone)
+        dawr("cancel", first)
+        one.soon()
+    }
+
+    @Test
+    fun `a wait goes on after another look blocked it for too long, and says so once`() {
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        val inLook = gate()
+        val goOn = gate()
+        found = { inLook.countDown(); goOn.await(); Discovery(listOf(pixel)) }
+        val (list) = together({ dawr("list") })
+        inLook.await()
+        timing = Timing(pause = Duration.ofMillis(20), firstLooksEvery = Duration.ofMillis(20), lookPatience = Duration.ofMillis(100))
+        val (waiting) = together({ dawr("wait", "--ticket", ticket) })
+        Thread.sleep(500)
+        assertFalse(waiting.isDone)
+
+        goOn.countDown()
+        list.soon()
+        dawr("release", holder)
+
+        val run = waiting.soon()
+        assertEquals(0, run.code)
+        assertEquals(1, run.err.lines().count { "Another dawr process has been looking" in it }, run.err)
+    }
+
+    @Test
+    fun `a slow look does not hold up the timeout, and is no problem to report`() {
+        found = { Discovery(listOf(pixel)) }
+        claimed()
+        val ticket = queued()
+        val inLook = gate()
+        val goOn = gate()
+        found = { inLook.countDown(); goOn.await(); Discovery(listOf(pixel)) }
+        val (list) = together({ dawr("list") })
+        inLook.await()
+
+        val start = System.nanoTime()
+        val behindAnotherLook = dawr("wait", "--ticket", ticket, "--timeout", "1s")
+        val took = Duration.ofNanos(System.nanoTime() - start)
+
+        assertEquals(Run(5, "", "wait timed out: ticket 1 is at position 1. Run the same command within 2m to keep the place.\n"), behindAnotherLook)
+        assertTrue(took < Duration.ofSeconds(3), "$took")
+        goOn.countDown()
+        list.soon()
+        found = { gate().await(); error("never") }
+        assertEquals(behindAnotherLook, dawr("wait", "--ticket", ticket, "--timeout", "1s"))
+    }
+
+    @Test
+    fun `a wait is seen and collects its lease while its look is slow`() {
+        found = { Discovery(listOf(pixel)) }
+        val holder = claimed()
+        val ticket = queued()
+        val inLook = gate()
+        found = { inLook.countDown(); gate().await(); error("never") }
+        val (waiting) = together({ dawr("wait", "--ticket", ticket) })
+        inLook.await()
+
+        now += 100
+        waitUntil { seenAt() == now }
+        now += 100
+        waitUntil { seenAt() == now }
+        dawr("release", holder)
+        Ledger.open(DawrHome(home)).use { it.grantQueue(setOf(pixel.id), now) }
+
+        assertEquals(0, waiting.soon().code)
+    }
+
+    private fun seenAt() = DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
+        db.createStatement().use { it.executeQuery("SELECT waiter_seen FROM tickets").getLong(1) }
     }
 
     @Test

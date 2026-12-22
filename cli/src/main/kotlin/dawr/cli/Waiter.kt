@@ -11,57 +11,89 @@ import dawr.core.refreshDevices
 import dawr.core.stopWaiting
 import java.time.Clock
 import java.time.Duration
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Waits until a ticket has a device. It looks for devices itself, because a device is handed out only after a look. */
 internal class Waiter(
+    private val openLedger: () -> Ledger,
     private val providers: List<DeviceProvider>,
     private val clock: Clock,
     private val err: (String) -> Unit,
-    private val pause: Duration,
+    private val timing: Timing,
 ) {
-    private val reported = mutableSetOf<String>()
-
     /** Returns [Turn.Waiting] only when the [timeout] has passed. */
-    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null): Turn {
+    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null): Turn = Looks().use { wait(ledger, ticket, timeout, it) }
+
+    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, looks: Looks): Turn {
         val start = System.nanoTime()
-        fun elapsed() = Duration.ofNanos(System.nanoTime() - start)
         val pid = ProcessHandle.current().pid()
         var leases: Set<Long>? = null
-        var lookedAt = Duration.ZERO
         while (true) {
             val turn = when (val turn = ledger.checkIn(ticket, pid, now())) {
                 is Turn.Granted -> return turn
                 is Turn.Waiting -> turn
             }
-            val left = timeout?.minus(elapsed()) ?: PATIENCE
+            val left = timeout?.minusNanos(System.nanoTime() - start) ?: timing.pause
             if (!left.isPositive) return ledger.stopWaiting(ticket, now())
-            val mayBeFree = leases?.any { it !in turn.leases } ?: true
+            // When a lease ends, a device may be free.
+            if (leases == null || leases.any { it !in turn.leases }) looks.wanted = true
             leases = turn.leases
-            if (mayBeFree || elapsed() - lookedAt >= if (turn.first) FIRST_LOOKS_EVERY else OTHERS_LOOK_EVERY) {
-                look(ledger, minOf(left, PATIENCE))
-                lookedAt = elapsed()
-            } else {
-                Thread.sleep(minOf(left, pause))
-            }
+            looks.startIfDue(if (turn.first) timing.firstLooksEvery else timing.othersLookEvery)
+            looks.await(minOf(left, timing.pause))
         }
     }
 
-    private fun look(ledger: Ledger, patience: Duration) {
-        val problems = try {
-            val refresh = ledger.refreshDevices(providers, clock, patience)
-            ledger.grantQueue(refresh.answered, now())
-            refresh.warnings
-        } catch (blocked: LookBlockedException) {
-            listOfNotNull(blocked.message)
+    /** Looks for devices in the background. A look can take a minute, and the ticket needs a sign of life before that. */
+    private inner class Looks : AutoCloseable {
+        private val thread = Executors.newSingleThreadExecutor { Thread(it, "look for devices").apply { isDaemon = true } }
+        private val reported = mutableSetOf<String>()
+        private var running: Future<List<String>>? = null
+        private var endedAt = System.nanoTime()
+        var wanted = false
+
+        fun startIfDue(every: Duration) {
+            if (running != null || !wanted && System.nanoTime() - endedAt < every.toNanos()) return
+            wanted = false
+            running = thread.submit(Callable(::look))
         }
-        problems.filter(reported::add).forEach { err("dawr: $it") }
+
+        /** Returns after [limit], or earlier when a look ends. */
+        fun await(limit: Duration) {
+            val look = running ?: return Thread.sleep(limit)
+            val problems = try {
+                look.get(limit.toNanos(), TimeUnit.NANOSECONDS)
+            } catch (_: TimeoutException) {
+                return
+            } catch (failure: ExecutionException) {
+                throw failure.cause ?: failure
+            }
+            running = null
+            endedAt = System.nanoTime()
+            problems.filter(reported::add).forEach { err("dawr: $it") }
+        }
+
+        /** A connection cannot be shared between threads, so each look has its own. */
+        private fun look(): List<String> = openLedger().use { ledger ->
+            try {
+                val refresh = ledger.refreshDevices(providers, clock, timing.lookPatience)
+                ledger.grantQueue(refresh.answered, now())
+                refresh.warnings
+            } catch (blocked: LookBlockedException) {
+                listOfNotNull(blocked.message)
+            }
+        }
+
+        /** Stops a look that still runs, with its tools. */
+        override fun close() {
+            thread.shutdownNow()
+            thread.awaitTermination(2, TimeUnit.SECONDS)
+        }
     }
 
     private fun now() = clock.instant().epochSecond
-
-    private companion object {
-        val PATIENCE: Duration = Duration.ofSeconds(60)
-        val FIRST_LOOKS_EVERY: Duration = Duration.ofSeconds(10)
-        val OTHERS_LOOK_EVERY: Duration = Duration.ofSeconds(60)
-    }
 }

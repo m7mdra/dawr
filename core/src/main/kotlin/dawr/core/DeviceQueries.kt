@@ -52,7 +52,13 @@ private class Answer(val provider: DeviceProvider, val available: Boolean, val d
 private fun askAll(providers: List<DeviceProvider>): List<Answer> {
     if (providers.isEmpty()) return emptyList()
     return Executors.newFixedThreadPool(providers.size).use { pool ->
-        providers.map { pool.submit(Callable { ask(it) }) }.map { it.get() }
+        val answers = providers.map { pool.submit(Callable { ask(it) }) }
+        try {
+            answers.map { it.get() }
+        } catch (stopped: InterruptedException) {
+            pool.shutdownNow()
+            throw stopped
+        }
     }
 }
 
