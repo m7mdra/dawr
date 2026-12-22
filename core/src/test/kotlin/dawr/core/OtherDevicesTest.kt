@@ -66,6 +66,51 @@ class OtherDevicesTest {
     }
 
     @Test
+    fun `a tool that takes any device has to name this one`() {
+        listOf(
+            arrayOf("npx", "react-native", "run-android"),
+            arrayOf("npx", "expo", "run:android"),
+            arrayOf("npx", "expo", "run:android", "--device"),
+            arrayOf("npx", "expo", "run:android", "--device", "UNKNOWN"),
+            arrayOf("sh", "-c", "cd app && npx expo run:android"),
+            arrayOf("npm", "run", "android"),
+            arrayOf("yarn", "android"),
+            arrayOf("npx", "expo", "start", "--android"),
+            arrayOf("xcrun", "simctl", "install", "booted", "x.app"),
+            arrayOf("xcrun", "simctl", "launch", "--console", "booted", "com.example"),
+            arrayOf("sh", "-c", "xcrun simctl shutdown all"),
+            arrayOf("xcrun", "simctl", "erase", "all"),
+        ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
+        assertEquals(
+            "`npm run android` can use another device. Name the leased one with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
+            check("npm", "run", "android"),
+        )
+
+        listOf(
+            arrayOf("npx", "react-native", "run-android", "--device", "emulator-5554"),
+            arrayOf("npx", "expo", "run:android", "--device=emulator-5554"),
+            arrayOf("npx", "expo", "run:android", "-d", "emulator-5554"),
+            arrayOf("npm", "run", "android", "--", "--device", "emulator-5554"),
+            arrayOf("sh", "-c", "npx expo run:android --device \"\$ANDROID_SERIAL\""),
+            arrayOf("npx", "expo", "start"),
+            arrayOf("npm", "run", "build"),
+            arrayOf("xcrun", "simctl", "list", "devices", "booted"),
+            arrayOf("xcrun", "simctl", "list", "booted"),
+            arrayOf("xcrun", "simctl", "privacy", "X", "grant", "all", "com.example"),
+            arrayOf("echo", "booted"),
+        ).forEach { assertNull(check(*it), it.joinToString(" ")) }
+    }
+
+    @Test
+    fun `an iOS app is started on the leased simulator`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+
+        listOf(arrayOf("react-native", "run-ios", "--udid", udid), arrayOf("expo", "run:ios", "--device", udid.lowercase()))
+            .forEach { assertNull(otherDeviceIn(it.toList(), simulator, known), it.joinToString(" ")) }
+        assertNotNull(otherDeviceIn(listOf("react-native", "run-ios"), simulator, known))
+    }
+
+    @Test
     fun `everything else passes`() {
         listOf(
             arrayOf("adb", "install", "-d", "-t", "app.apk"),

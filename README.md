@@ -13,7 +13,7 @@ You need any JDK from 17 up to start Gradle. It downloads Eclipse Temurin 25 for
 ./gradlew :cli:installDist
 ```
 
-The second command installs the CLI in `cli/build/install/dawr/bin`. Its launcher runs the `java` in `JAVA_HOME` or on `PATH`, which must be version 25:
+The second command installs the CLI in `cli/build/install/dawr/bin`. Its launcher runs on the JDK of the build, so your default Java can be an older one. Without that JDK it runs the `java` in `JAVA_HOME` or on `PATH`, which must be version 25:
 
 ```sh
 cli/build/install/dawr/bin/dawr status
@@ -36,8 +36,10 @@ cli/build/install/dawr/bin/dawr status --json
 | `dawr renew LEASE` | Resets the idle timer |
 | `dawr release LEASE` | Ends the lease and frees the device |
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
+| `dawr hook-config` | Prints the Claude Code settings that install the guard |
+| `dawr guard` | Checks one command for that hook |
 
-Each one except `exec` takes `--json`.
+`--json` works on all except `exec`, `guard` and `hook-config`.
 
 ## Leases
 
@@ -72,7 +74,15 @@ dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d {device}
 | `DAWR_DEVICE` | The id that `dawr list` shows |
 | `DAWR_LEASE` | The number of the lease, without the secret |
 
-`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It reads only the command line, so it does not see what a script does. The command line also goes into the event log, so keep passwords out of it.
+`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and React Native and Expo commands that do not name the leased device:
+
+```sh
+dawr exec 7-k3f9x2mq -- npx expo run:android --device {device}
+dawr exec 7-k3f9x2mq -- npx react-native run-ios --udid {device}
+dawr exec 7-k3f9x2mq -- npm run android -- --device {device}
+```
+
+It reads only the command line, so it does not see what a script does. The command line also goes into the event log, so keep passwords out of it.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -117,6 +127,37 @@ dawr wait --ticket 4-k3f9x2mq --timeout 50s
 `wait` exits 5 when the time is up. If it is asking the devices at that moment, it finishes first, which can take longer when one of them hangs. The ticket keeps its place for 2 minutes without a running `wait`, and is cancelled after that. A device that is not collected within 2 minutes goes to the next ticket.
 
 A free device goes to the first ticket that it fits, before any new claim. Dawr hands it out only after it answered. A running `wait` checks that itself, so the queue moves without a background service.
+
+## Setting up agents
+
+### Rule
+
+Put this in the `CLAUDE.md` or `AGENTS.md` of a project, or in your own one. It works for every agent that can run shell commands:
+
+```text
+## Devices
+Never run adb, emulator, xcrun simctl, xcodebuild -destination, flutter run/test
+on a device, react-native run-*, expo run:*, or gradle connected*/install*
+tasks directly.
+1. dawr claim ...   (add --queue if busy, then run `dawr wait --ticket N` in the background)
+   If the device is shut down, run: dawr boot <lease>
+2. Run every device command as: dawr exec <lease> -- <cmd>
+   Run long commands, such as test suites, in the background.
+3. dawr release <lease> as soon as you are done, including after failures.
+If a command is denied, you do not hold a lease. Claim one. Do not work around it.
+```
+
+### Guard for Claude Code
+
+`dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entry to them.
+
+Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
+
+- It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. Of the scripts in `package.json` it knows only `android` and `ios`.
+- It checks shell commands only. A tool of an MCP server that drives a device passes.
+- `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
+- `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so copy the `dawr` folder to a place that stays, and run `hook-config` from there.
+- When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
 
 ## Devices
 

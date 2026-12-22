@@ -9,6 +9,8 @@ import kotlin.system.exitProcess
 private val driverLog = Logger.getLogger("org.sqlite")
 
 fun main(args: Array<String>) {
+    // It runs before every command of an agent, so it skips everything it does not need.
+    if (args.contentEquals(arrayOf("guard"))) exitProcess(guard(System.`in`, System.err::println))
     // The driver logs stack traces that the one-line error already covers.
     driverLog.level = Level.OFF
     val cli = Cli(System.getenv(), Clock.systemDefaultZone(), ::println, System.err::println, deviceProviders())

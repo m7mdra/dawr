@@ -52,6 +52,16 @@ class AcceptanceTest {
         return Running(process, output)
     }
 
+    @Test
+    fun `the launcher runs on its own Java, whatever JAVA_HOME says`() {
+        val old = Files.createDirectories(temp.resolve("old/bin"))
+        fake(old, "java", "exit 99")
+
+        val (code, output) = start("list", env = mapOf("JAVA_HOME" to "${old.parent}", "PATH" to "$tools${File.pathSeparator}$old${File.pathSeparator}/usr/bin:/bin")).finish()
+
+        assertEquals(0, code, output)
+    }
+
     private fun sql(statement: String) = DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
         db.createStatement().use { it.execute(statement) }
     }

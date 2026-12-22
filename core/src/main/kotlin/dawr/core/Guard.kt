@@ -1,0 +1,42 @@
+package dawr.core
+
+/**
+ * Says why an agent may not run [command] in a shell, or returns null. It reads only the text, so it does not see what a
+ * script does.
+ */
+fun denial(command: String): String? {
+    if (ledgerFolder.containsMatchIn(command)) return "The ledger is not for agents. Use the `dawr` commands, such as `dawr status`."
+    return shellCommands(command).firstNotNullOfOrNull { it.firstCall(check = ::denial) }
+}
+
+private val ledgerFolder = Regex("(?<![\\w.-])\\.dawr(?![\\w.-])")
+private val setters = setOf("export", "declare", "typeset", "readonly", "local")
+private val questions = setOf("--version", "-version", "version", "--help", "-help", "-h", "help")
+
+private fun denial(call: ToolCall): String? {
+    val tool = call.tool
+    if (call.settings.any(::setsHome) || (tool in setters || tool in wrappers) && call.args.any(::setsHome)) {
+        return "Do not set DAWR_HOME. It opens another ledger, where the leases of other agents do not show."
+    }
+    if (tool == null || call.args.size == 1 && call.args.single() in questions) return null
+    if (tool == "dawr") return "`dawr add` is for people. Ask your user to register the device.".takeIf { firstWord(call.args) == "add" }
+    val run = appRun(call)
+    return when {
+        run?.canName == false -> cannotName(call, run)
+        run != null -> noLease(call, run.platform, " Name the device there $HOW_TO_NAME")
+        else -> deviceTool(tool)?.takeIf { it.usesDevice(call.args) }?.let { noLease(call, it.platform) }
+    }
+}
+
+private fun setsHome(word: String) = word.startsWith("DAWR_HOME=")
+
+private fun noLease(call: ToolCall, platform: String?, hint: String = ""): String {
+    val command = call.shown.joinToString(" ").replace(Regex("\\s+"), " ").let { if (it.length > SHOWN_CHARS) it.take(SHOWN_CHARS) + "..." else it }
+    if (call.tool == "adb" && "kill-server" in call.args) return "`$command` cuts off every other agent. Do not run it."
+    val starts = call.tool == "emulator" || call.tool == "simctl" && "boot" in call.args
+    val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- $command"
+    val filter = platform?.let { " --platform $it" }.orEmpty()
+    return "No lease for `$command`. Run `dawr claim$filter --purpose \"...\"`, then `$then`.$hint Do not work around this."
+}
+
+private const val SHOWN_CHARS = 120
