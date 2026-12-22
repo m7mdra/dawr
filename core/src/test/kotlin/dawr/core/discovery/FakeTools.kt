@@ -1,11 +1,13 @@
 package dawr.core.discovery
 
+import java.util.Collections
 import kotlin.io.path.Path
 import kotlin.io.path.writeText
 
 /** Answers by the command without its path. An unknown command fails, so no test can reach a real tool. */
 internal class FakeTools(private val answers: Map<String, () -> String>) : CommandRunner {
-    val calls = mutableListOf<String>()
+    /** The provider asks from several threads. */
+    val calls: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     override fun run(command: List<String>): String {
         val call = (listOf(Path(command.first()).fileName.toString()) + command.drop(1)).joinToString(" ")

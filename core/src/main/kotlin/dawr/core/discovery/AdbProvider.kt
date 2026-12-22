@@ -6,6 +6,7 @@ import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import dawr.core.mapAtOnce
 import java.nio.file.Path
 
 /** Android phones and emulators, running or not. */
@@ -24,7 +25,8 @@ class AdbProvider(
         // One device can have several lines. The best one comes first: online, then by cable or local port.
         val lines = AdbLine.parse(adb("devices", "-l"))
             .sortedWith(compareBy({ it.state != DeviceState.ONLINE }, { it.wireless }, { it.serial }))
-        val identified = lines.associateWith { identify(it, problems) }
+        val identified = lines.zip(lines.mapAtOnce { line -> Problems().let { identify(line, it) to it } })
+            .associate { (line, answer) -> line to answer.first.also { problems += answer.second } }
         val clones = clones(identified, problems)
         val attached = identified.values.filterNotNull().filter { it.id !in clones }.distinctBy { it.id }
         val hiddenAvd = identified.any { (line, device) -> line.local && device == null }
@@ -41,7 +43,7 @@ class AdbProvider(
 
     override fun isReady(device: Device): Boolean {
         val line = AdbLine.parse(adb("devices", "-l")).filter { it.state == DeviceState.ONLINE }
-            .firstOrNull { avdName(it)?.let(::avdId) == device.id } ?: return false
+            .mapAtOnce { line -> line.takeIf { avdName(it)?.let(::avdId) == device.id } }.firstNotNullOfOrNull { it } ?: return false
         return attempt { adb("-s", line.serial, "shell", "getprop sys.boot_completed") }?.trim() == "1"
     }
 
@@ -52,6 +54,11 @@ class AdbProvider(
         fun noAnswer(address: String, warning: String) {
             warnings += warning
             unanswered += address
+        }
+
+        operator fun plusAssign(other: Problems) {
+            warnings += other.warnings
+            unanswered += other.unanswered
         }
     }
 

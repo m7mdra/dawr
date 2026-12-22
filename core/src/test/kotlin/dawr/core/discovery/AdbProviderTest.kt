@@ -10,11 +10,14 @@ import dawr.core.DeviceState.SHUTDOWN
 import dawr.core.DeviceState.UNAUTHORIZED
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.fail
 
 class AdbProviderTest {
     private val header = "List of devices attached\n"
@@ -304,5 +307,40 @@ class AdbProviderTest {
         assertEquals(listOf("android:avd:Pixel_7"), found.devices.map { it.id })
         assertEquals(setOf("127.0.0.1:5555", "PHONE0001"), found.unanswered)
         assertEquals(listOf("cannot identify the phone at PHONE0001", "cannot identify the phone at 127.0.0.1:5555"), found.warnings.sortedDescending())
+    }
+
+    /** Answers only after as many devices as [devices] were asked, so asking one after the other fails the test. */
+    private fun together(devices: Int, vararg answers: Pair<String, String>): Map<String, () -> String> {
+        val asked = CountDownLatch(devices)
+        return answers.associate { (call, text) ->
+            call to {
+                asked.countDown()
+                if (asked.await(5, TimeUnit.SECONDS)) text else fail("asked one after the other")
+            }
+        }
+    }
+
+    @Test
+    fun `all devices are asked at once, and the result keeps its order`() {
+        val serials = (1..12).map { "PHONE%04d".format(it) }
+        val list = "adb devices -l" to { header + serials.joinToString("") { "$it device usb:1-1 transport_id:1\n" } }
+        // The last three do not say what they are.
+        val answers = together(serials.size, *serials.map { properties(it) to values("P", 14, 34, it, hardware = if (it > "PHONE0009") "" else "qcom") }.toTypedArray())
+
+        val found = AdbProvider(Path("/sdk/adb"), null, FakeTools(answers + list)).discover()
+
+        assertEquals(serials.take(9).map { "android:$it" }, found.devices.map { it.id })
+        assertEquals(serials.drop(9).map { "cannot identify the phone at $it" }, found.warnings)
+        assertEquals(serials.drop(9).toSet(), found.unanswered)
+    }
+
+    @Test
+    fun `the emulator that boots is looked for among all of them at once`() {
+        val list = "adb devices -l" to { header + "emulator-5554 device transport_id:1\nemulator-5556 device transport_id:2\n" }
+        val names = together(2, "adb -s emulator-5554 emu avd name" to "Other\nOK\n", "adb -s emulator-5556 emu avd name" to "Pixel_7\nOK\n")
+        val booted = "adb -s emulator-5556 shell getprop sys.boot_completed" to { "1\n" }
+        val avd = Device("android:avd:Pixel_7", ANDROID_EMU, "Pixel_7", "Pixel_7", null, SHUTDOWN)
+
+        assertEquals(true, AdbProvider(Path("/sdk/adb"), null, FakeTools(names + list + booted)).isReady(avd))
     }
 }
