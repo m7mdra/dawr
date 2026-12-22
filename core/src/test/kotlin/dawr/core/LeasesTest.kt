@@ -27,17 +27,17 @@ class LeasesTest {
 
     private fun withLedger(block: (Ledger) -> Unit) = Ledger.open(DawrHome(temp)).use(block)
 
-    private fun Ledger.device(id: String, kind: DeviceKind, name: String, osNum: Int?, state: DeviceState, seen: Long = 100) = write {
+    private fun Ledger.device(id: String, kind: DeviceKind, name: String, osNum: Int?, state: DeviceState) = write {
         it.execute(
-            "INSERT INTO devices(id, kind, native_id, name, os_num, state, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            id, kind.id, "native-$name", name, osNum, state.id, seen,
+            "INSERT INTO devices(id, kind, native_id, name, os_num, state, last_seen) VALUES (?, ?, ?, ?, ?, ?, 100)",
+            id, kind.id, "native-$name", name, osNum, state.id,
         )
     }
 
     private fun Ledger.pixel() = device("android:avd:Pixel_7", ANDROID_EMU, "Pixel_7", 34, ONLINE)
 
-    private fun Ledger.claim(want: Want = Want(), now: Long = 100, idle: Long = 60, lookedAt: Long = 100, owner: String = "login-tests") =
-        claim(ClaimRequest(want, owner, "login", idle), lookedAt, now)
+    private fun Ledger.claim(want: Want = Want(), now: Long = 100, idle: Long = 60, answered: Set<String> = listDevices().map { it.device.id }.toSet()) =
+        claim(ClaimRequest(want, "login-tests", "login", idle), answered, now)
 
     private fun Ledger.granted(want: Want = Want(), now: Long = 100, idle: Long = 60) = assertIs<ClaimResult.Granted>(claim(want, now, idle))
 
@@ -132,11 +132,11 @@ class LeasesTest {
 
     @Test
     fun `a device that did not answer the last look cannot be claimed, but a computer added by hand can`() = withLedger { ledger ->
-        ledger.device("android:old", ANDROID_REAL, "Old", 34, ONLINE, seen = 99)
-        assertEquals(listOf("android:old"), assertIs<ClaimResult.NoMatch>(ledger.claim(lookedAt = 100)).unusable.map { it.id })
+        ledger.device("android:old", ANDROID_REAL, "Old", 34, ONLINE)
+        assertEquals(listOf("android:old"), assertIs<ClaimResult.NoMatch>(ledger.claim(answered = setOf("android:new"))).unusable.map { it.id })
 
-        ledger.device("manual:Mac", DESKTOP, "Mac", null, ONLINE, seen = 1)
-        assertEquals("manual:Mac", ledger.granted().device.id)
+        ledger.device("manual:Mac", DESKTOP, "Mac", null, ONLINE)
+        assertEquals("manual:Mac", assertIs<ClaimResult.Granted>(ledger.claim(answered = emptySet())).device.id)
     }
 
     @Test

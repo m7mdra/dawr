@@ -69,8 +69,7 @@ class AdbProvider(
     /** A phone goes by its hardware serial, because its address changes between cable and Wi-Fi. */
     private fun phone(line: AdbLine, details: Details?, problems: Problems): FoundDevice? {
         val online = line.state == DeviceState.ONLINE
-        val cableSerial = line.serial.takeUnless { line.wireless }
-        val serial = if (online && details == null) null else details?.serial ?: cableSerial
+        val serial = if (online) details?.serial else line.serial.takeUnless { line.wireless }
         if (serial == null) {
             if (online) problems.noAnswer(line.serial, "cannot identify the phone at ${line.serial}")
             return null

@@ -1,6 +1,7 @@
 package dawr.core
 
 import java.sql.Connection
+import java.time.Instant
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -34,12 +35,15 @@ private fun add(db: Connection, nativeId: String, kind: DeviceKind, name: String
     return devices(db).first { it.id == id }
 }
 
-/** Asks every source at once, stores what they found and returns one line per problem. */
-internal fun Ledger.look(providers: List<DeviceProvider>, now: Long): List<String> {
+/** Asks every source at once and stores what they found. */
+internal fun Ledger.look(providers: List<DeviceProvider>, startedAt: Instant): Refresh {
     // The tools can take seconds, so they run before the transaction.
     val answers = askAll(providers)
-    write { db -> answers.forEach { answer -> answer.discovery?.let { store(db, answer.provider.kinds, it, now) } } }
-    return answers.flatMap { answer -> answer.warnings.map { "${answer.provider.name}: ${it.replace(Regex("\\s+"), " ")}" } }
+    val answered = write { db ->
+        answers.flatMap { answer -> answer.discovery?.let { store(db, answer.provider.kinds, it, startedAt.epochSecond) }.orEmpty() }
+    }
+    val warnings = answers.flatMap { answer -> answer.warnings.map { "${answer.provider.name}: ${it.replace(Regex("\\s+"), " ")}" } }
+    return Refresh(startedAt, answered.toSet(), warnings)
 }
 
 /** Without a [discovery] the source is missing or failed, so its devices keep their last state. */
@@ -60,21 +64,25 @@ private fun ask(provider: DeviceProvider): Answer =
         Answer(provider, null, listOf(failure.message ?: failure.javaClass.simpleName))
     }
 
-private fun store(db: Connection, kinds: Set<DeviceKind>, discovery: Discovery, now: Long) {
+/** Returns the ids of the devices that were found. */
+private fun store(db: Connection, kinds: Set<DeviceKind>, discovery: Discovery, now: Long): Set<String> {
     val known = devices(db)
     val seen = mutableSetOf<String>()
     discovery.devices.forEach { device ->
-        val row = known.firstOrNull { it.id == device.id } ?: known.firstOrNull { samePhone(it, device) }
+        val row = known.firstOrNull { samePhone(it, device) } ?: known.firstOrNull { it.id == device.id }
+        // The best line of a device comes first, so a second one for the same row adds nothing.
+        if (!seen.add(row?.id ?: device.id)) return@forEach
         if (row == null) insert(db, device, now) else update(db, row, device, now)
-        seen += row?.id ?: device.id
     }
     known.filter { it.kind in kinds && it.id !in seen && it.nativeId !in discovery.unanswered }
         .forEach { setState(db, it, DeviceState.OFFLINE, now) }
+    return seen
 }
 
-/** A phone that is not online shows only its cable serial, which can differ from the hardware serial in its id. */
+/** A phone that is not online shows only its cable serial. A row with another id at that address has the hardware serial. */
 private fun samePhone(known: Device, found: FoundDevice) =
-    found.kind == DeviceKind.ANDROID_REAL && found.state != DeviceState.ONLINE && known.kind == found.kind && known.nativeId == found.nativeId
+    found.kind == DeviceKind.ANDROID_REAL && found.state != DeviceState.ONLINE &&
+        known.kind == found.kind && known.nativeId == found.nativeId && known.id != found.id
 
 private fun insert(db: Connection, device: FoundDevice, now: Long) = db.execute(
     "INSERT INTO devices(id, kind, native_id, name, os, os_num, state, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

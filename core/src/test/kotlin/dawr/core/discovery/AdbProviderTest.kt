@@ -143,7 +143,7 @@ class AdbProviderTest {
     }
 
     @Test
-    fun `a phone without a hardware serial goes by its cable serial, and is left out on Wi-Fi`() {
+    fun `an online phone that does not tell its hardware serial is left out, on a cable too`() {
         val found = discover(
             "adb devices -l" to header + "CABLE1 device usb:1-1 transport_id:1\n10.0.0.5:5555 device transport_id:2\n",
             properties("CABLE1") to values("P", 14, 34, ""),
@@ -151,8 +151,8 @@ class AdbProviderTest {
             "emulator -list-avds" to "",
         )
 
-        assertEquals(listOf("android:CABLE1"), found.devices.map { it.id })
-        assertEquals(listOf("cannot identify the phone at 10.0.0.5:5555"), found.warnings)
+        val warnings = listOf("cannot identify the phone at CABLE1", "cannot identify the phone at 10.0.0.5:5555")
+        assertEquals(Discovery(emptyList(), warnings, setOf("CABLE1", "10.0.0.5:5555")), found)
     }
 
     @Test

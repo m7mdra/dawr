@@ -61,14 +61,14 @@ class RefreshTest {
                 pool.submit(Callable {
                     barrier.await()
                     val asked = Instant.now()
-                    asked to refresh { looks.incrementAndGet(); Thread.sleep(150); Discovery(emptyList(), listOf("cannot list AVDs")) }
+                    asked to refresh { looks.incrementAndGet(); Thread.sleep(150); Discovery(listOf(phone), listOf("cannot list AVDs")) }
                 })
             }.map { it.get() }
         }
 
         assertTrue(looks.get() <= 3, "${looks.get()} looks")
         assertTrue(results.all { (asked, refresh) -> refresh.startedAt >= asked.minusMillis(1) })
-        assertEquals(setOf(listOf("adb: cannot list AVDs")), results.map { it.second.warnings }.toSet())
+        assertEquals(setOf(setOf(phone.id) to listOf("adb: cannot list AVDs")), results.map { it.second.answered to it.second.warnings }.toSet())
     }
 
     @Test
@@ -90,9 +90,22 @@ class RefreshTest {
 
         refresh(at(5_000), count)
         refresh(at(100), count)
-        temp.resolve("refresh.lock").writeText("garbage")
-        refresh(at(200), count)
+        listOf("", "garbage", "123", "{\"startedAtMs\":1", "{\"startedAtMs\":300000}").forEach {
+            temp.resolve("refresh.lock").writeText(it)
+            refresh(at(200), count)
+        }
 
-        assertEquals(3, looks.get())
+        assertEquals(7, looks.get())
+    }
+
+    @Test
+    fun `only devices that answered in this look are named, by the id of their row`() {
+        val locked = FoundDevice("android:CABLE1", DeviceKind.ANDROID_REAL, "CABLE1", null, null, null, DeviceState.UNAUTHORIZED)
+        fun answered(answer: () -> Discovery) = refresh(at(100), answer).answered
+
+        assertEquals(setOf(phone.id), answered { Discovery(listOf(phone.copy(nativeId = "CABLE1"))) })
+        assertEquals(setOf(phone.id), answered { Discovery(listOf(locked)) })
+        assertEquals(emptySet(), answered { Discovery(emptyList(), listOf("cannot identify"), setOf("CABLE1")) })
+        assertEquals(emptySet(), answered { error("cannot connect") })
     }
 }

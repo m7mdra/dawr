@@ -132,6 +132,39 @@ class DeviceQueriesTest {
     }
 
     @Test
+    fun `a phone on Wi-Fi stays online while its cable waits for approval`() = withLedger { ledger ->
+        val cable = phone.copy(nativeId = "CABLE1")
+        val wifi = phone.copy(nativeId = "10.0.0.5:5555")
+        val locked = FoundDevice("android:CABLE1", ANDROID_REAL, "CABLE1", null, null, null, UNAUTHORIZED)
+        ledger.refresh(listOf(adb(cable)), now = 100)
+
+        listOf(200L, 300L, 400L).forEach { now ->
+            ledger.refresh(listOf(adb(wifi, locked)), now)
+            val device = ledger.listDevices().map { it.device }.single { it.id == phone.id }
+            assertEquals("10.0.0.5:5555" to ONLINE, device.nativeId to device.state, "at $now")
+        }
+        assertEquals(emptyList(), ledger.status().events)
+    }
+
+    @Test
+    fun `a phone first seen without approval keeps its later row`() = withLedger { ledger ->
+        val locked = FoundDevice("android:CABLE1", ANDROID_REAL, "CABLE1", null, null, null, UNAUTHORIZED)
+        ledger.refresh(listOf(adb(locked)), now = 100)
+        ledger.refresh(listOf(adb(phone.copy(nativeId = "CABLE1"))), now = 200)
+        ledger.refresh(listOf(adb(locked)), now = 300)
+
+        assertEquals(mapOf("android:CABLE1" to OFFLINE, phone.id to UNAUTHORIZED), ledger.states())
+    }
+
+    @Test
+    fun `an online phone never takes the row of another one that had its address`() = withLedger { ledger ->
+        ledger.refresh(listOf(adb(phone.copy(nativeId = "10.0.0.5:5555"))), now = 100)
+        ledger.refresh(listOf(adb(phone.copy(id = "android:PHONE0002", nativeId = "10.0.0.5:5555"))), now = 200)
+
+        assertEquals(mapOf(phone.id to OFFLINE, "android:PHONE0002" to ONLINE), ledger.states())
+    }
+
+    @Test
     fun `an emulator does not take the row of the one that used its port before`() = withLedger { ledger ->
         ledger.refresh(listOf(adb(pixel)), now = 100)
         ledger.refresh(listOf(adb(pixel.copy(id = "android:avd:Tablet", name = "Tablet", state = OFFLINE))), now = 200)

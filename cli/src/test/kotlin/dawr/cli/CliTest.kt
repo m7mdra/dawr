@@ -341,16 +341,18 @@ class CliTest {
     }
 
     @Test
-    fun `a device that only an older look found cannot be claimed`() {
-        found = { Discovery(listOf(pixel)) }
-        dawr("list")
-        now += 10
-        found = { error("cannot connect") }
+    fun `a device that only an older look found cannot be claimed, whatever the clock says`() {
+        listOf(0L, 10L, -3_600L).forEach { shift ->
+            found = { Discovery(listOf(pixel)) }
+            dawr("list")
+            now += shift
+            found = { error("cannot connect") }
 
-        val run = dawr("claim")
+            val run = dawr("claim")
 
-        assertEquals(4, run.code)
-        assertEquals("dawr: adb: cannot connect\nno match: these devices match, but cannot be used now.\n  android:avd:Pixel_7  did not answer\n", run.err)
+            assertEquals(4, run.code, "clock moved by $shift")
+            assertEquals("dawr: adb: cannot connect\nno match: these devices match, but cannot be used now.\n  android:avd:Pixel_7  did not answer\n", run.err)
+        }
     }
 
     @Test

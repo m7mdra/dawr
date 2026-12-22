@@ -1,5 +1,8 @@
 package dawr.core
 
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
@@ -11,8 +14,8 @@ import java.time.Instant
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-/** A look for devices: when it started, and one line per problem. */
-data class Refresh(val startedAt: Instant, val warnings: List<String>)
+/** A look for devices: when it started, the ids of the devices that [answered], and one line per problem. */
+data class Refresh(val startedAt: Instant, val answered: Set<String>, val warnings: List<String>)
 
 /**
  * Looks for devices and stores what the sources say. One look runs at a time on this machine, so an older answer
@@ -26,7 +29,7 @@ fun Ledger.refreshDevices(providers: List<DeviceProvider>, clock: Clock): Refres
             last
         } else {
             val startedAt = clock.instant()
-            Refresh(startedAt, look(providers, startedAt.epochSecond)).also { write(file, it) }
+            look(providers, startedAt).also { write(file, it) }
         }
     }
 }
@@ -40,14 +43,22 @@ private object RefreshLock {
     }
 }
 
+@Serializable
+private class LastLook(val startedAtMs: Long, val answered: Set<String>, val warnings: List<String>)
+
+/** Null when no look has finished yet, or when the file is damaged. */
 private fun read(file: FileChannel): Refresh? {
-    val lines = Channels.newInputStream(file.position(0)).readAllBytes().decodeToString().lines()
-    val startedAt = lines.first().toLongOrNull() ?: return null
-    return Refresh(Instant.ofEpochMilli(startedAt), lines.drop(1).filter { it.isNotEmpty() })
+    val text = Channels.newInputStream(file.position(0)).readAllBytes().decodeToString()
+    val last = try {
+        Json.decodeFromString<LastLook>(text)
+    } catch (_: SerializationException) {
+        return null
+    }
+    return Refresh(Instant.ofEpochMilli(last.startedAtMs), last.answered, last.warnings)
 }
 
 private fun write(file: FileChannel, refresh: Refresh) {
-    val text = (listOf(refresh.startedAt.toEpochMilli()) + refresh.warnings).joinToString("\n")
+    val text = Json.encodeToString(LastLook(refresh.startedAt.toEpochMilli(), refresh.answered, refresh.warnings))
     file.truncate(0).position(0)
     val bytes = ByteBuffer.wrap(text.encodeToByteArray())
     while (bytes.hasRemaining()) file.write(bytes)

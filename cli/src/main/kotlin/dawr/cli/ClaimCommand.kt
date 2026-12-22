@@ -50,7 +50,7 @@ internal class ClaimCommand(
         val result = openLedger().use { ledger ->
             val refresh = ledger.refreshDevices(providers, clock)
             refresh.warnings.forEach { err("dawr: $it") }
-            ledger.claim(request, refresh.startedAt.epochSecond, now())
+            ledger.claim(request, refresh.answered, now())
         }
         when (result) {
             is ClaimResult.Granted -> out(if (json) result.toJson() else granted(result))

@@ -58,7 +58,7 @@ A lease ends after 30 minutes without activity. Change that with `--idle 2h`, or
 
 Dawr looks for the tools on `PATH`, then in the Android SDK. One search runs at a time on a machine, and commands that waited for it share the result. A source that is not installed is skipped. When one fails, `dawr list` prints a line on stderr and its devices keep their last state.
 
-Phones, emulators and simulators cannot be added by hand, so each one has a single entry. A phone goes by its hardware serial on cable and Wi-Fi alike.
+Phones, emulators and simulators cannot be added by hand, so each one has a single entry. A phone goes by its hardware serial on cable and Wi-Fi alike. An online phone that does not report one is left out, with a warning.
 
 A device that is no longer found is `offline`. An AVD has no OS until it has run once.
 

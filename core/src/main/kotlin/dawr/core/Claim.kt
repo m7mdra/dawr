@@ -28,13 +28,13 @@ sealed interface ClaimResult {
     class NoMatch(val unusable: List<Device>) : ClaimResult
 }
 
-/** Takes the first free device that fits. [lookedAt] is when the last look for devices started. */
-fun Ledger.claim(request: ClaimRequest, lookedAt: Long, now: Long): ClaimResult {
+/** Takes the first free device that fits. [answered] holds the ids that the last look for devices found. */
+fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long): ClaimResult {
     endIdleLeases(now)
     return write { db ->
         val leases = activeLeases(db).associateBy { it.deviceId }
         val fitting = fitting(candidates(db), request.want)
-        val free = fitting.filter { it.device.id !in leases && it.usable(lookedAt) }
+        val free = fitting.filter { it.device.id !in leases && usable(it.device, answered) }
         val chosen = free.firstOrNull { it.device.state == DeviceState.ONLINE } ?: free.firstOrNull()
         val held = fitting.mapNotNull { candidate -> leases[candidate.device.id]?.let { ListedDevice(candidate.device, it) } }
         when {
@@ -45,18 +45,18 @@ fun Ledger.claim(request: ClaimRequest, lookedAt: Long, now: Long): ClaimResult 
     }
 }
 
-private class Candidate(val device: Device, val osNum: Int?, val lastSeen: Long) {
-    fun usable(lookedAt: Long) = when (device.state) {
-        DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || lastSeen >= lookedAt
-        else -> false
-    }
+private fun usable(device: Device, answered: Set<String>) = when (device.state) {
+    DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || device.id in answered
+    else -> false
 }
 
+private class Candidate(val device: Device, val osNum: Int?)
+
 private fun candidates(db: Connection): List<Candidate> {
-    val details = db.query("SELECT id, os_num, last_seen FROM devices") { row ->
-        row.getString("id") to (row.getInt("os_num").takeUnless { row.wasNull() } to row.getLong("last_seen"))
+    val osNums = db.query("SELECT id, os_num FROM devices") { row ->
+        row.getString("id") to row.getInt("os_num").takeUnless { row.wasNull() }
     }.toMap()
-    return devices(db).map { device -> details.getValue(device.id).let { (osNum, lastSeen) -> Candidate(device, osNum, lastSeen) } }
+    return devices(db).map { Candidate(it, osNums[it.id]) }
 }
 
 private fun fitting(candidates: List<Candidate>, want: Want): List<Candidate> {
