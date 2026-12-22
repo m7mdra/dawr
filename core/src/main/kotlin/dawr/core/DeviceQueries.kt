@@ -2,8 +2,6 @@ package dawr.core
 
 import java.sql.Connection
 import java.time.Instant
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 
 class NativeIdTakenException(nativeId: String, deviceId: String) :
     Exception("$nativeId is already registered as $deviceId.")
@@ -38,7 +36,7 @@ private fun add(db: Connection, nativeId: String, kind: DeviceKind, name: String
 /** Asks every source at once and stores what they found. */
 internal fun Ledger.look(providers: List<DeviceProvider>, startedAt: Instant): Refresh {
     // The tools can take seconds, so they run before the transaction.
-    val answers = askAll(providers)
+    val answers = providers.mapAtOnce(::ask)
     val answered = write { db ->
         answers.flatMap { answer -> answer.discovery?.let { store(db, answer.provider.kinds, it, startedAt.epochSecond) }.orEmpty() }
     }
@@ -48,19 +46,6 @@ internal fun Ledger.look(providers: List<DeviceProvider>, startedAt: Instant): R
 
 /** Without a [discovery] the source is missing or failed, so its devices keep their last state. */
 private class Answer(val provider: DeviceProvider, val available: Boolean, val discovery: Discovery?, val warnings: List<String>)
-
-private fun askAll(providers: List<DeviceProvider>): List<Answer> {
-    if (providers.isEmpty()) return emptyList()
-    return Executors.newFixedThreadPool(providers.size).use { pool ->
-        val answers = providers.map { pool.submit(Callable { ask(it) }) }
-        try {
-            answers.map { it.get() }
-        } catch (stopped: InterruptedException) {
-            pool.shutdownNow()
-            throw stopped
-        }
-    }
-}
 
 private fun ask(provider: DeviceProvider): Answer =
     try {
