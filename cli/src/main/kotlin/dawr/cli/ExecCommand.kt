@@ -65,7 +65,7 @@ internal class ExecCommand(
             device.id !in look.answered -> "does not answer"
             else -> return device
         }
-        val hint = if (device.state == DeviceState.SHUTDOWN) " Start it with `dawr boot $key`." else ""
+        val hint = if (device.state == DeviceState.SHUTDOWN) " Start it with `dawr boot LEASE`." else ""
         throw CliktError("${device.id} $problem, so the command did not run.$hint", statusCode = ExitCode.NO_MATCH.code)
     }
 

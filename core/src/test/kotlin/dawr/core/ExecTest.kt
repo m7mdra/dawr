@@ -1,11 +1,9 @@
 package dawr.core
 
-import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.condition.DisabledOnOs
-import org.junit.jupiter.api.condition.OS
-import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
+import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,6 +11,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.io.TempDir
 
 @DisabledOnOs(OS.WINDOWS)
 class ExecTest {
@@ -46,6 +49,13 @@ class ExecTest {
     }
 
     private fun Ledger.lease(id: Long) = status().leases.firstOrNull { it.id == id }
+
+    private fun waitForPid(file: String): Long {
+        val path = temp.resolve(file)
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!path.exists() || !path.readText().endsWith("\n")) if (System.nanoTime() < deadline) Thread.sleep(20) else fail("no $file")
+        return path.readText().trim().toLong()
+    }
 
     private fun Ledger.events() = status(100).events.reversed().map { listOfNotNull(it.type, it.detail).joinToString(": ") }
 
@@ -285,6 +295,24 @@ class ExecTest {
         ledger.reap(now = 160)
 
         assertNull(ledger.lease(key.id))
+        assertEquals(listOf("granted", "exec: dawr boot", "exec_ended: its `dawr boot` died", "idle_expired"), ledger.events())
+    }
+
+    @Test
+    fun `a dawr boot that died leaves the other processes of its session alone`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val boot = ledger.startBoot(key, now = 100)
+        // As when a tool starts a shell in a new session, and the shell replaces itself with its last command.
+        val leader = processes.start(listOf("sh", "-c", "sleep 50 & echo $! > '$temp/other'; exec sleep 50"), System.getenv()).also { started += it }
+        val other = waitForPid("other")
+        ledger.write { it.execute("UPDATE execs SET exec_pid = ?, child_pid = ?, child_start = ? WHERE id = ?", leader.pid, leader.pid, leader.startedAt, boot.id) }
+        ProcessHandle.of(leader.pid).ifPresent { it.destroyForcibly() }
+        processes.waitFor(leader)
+
+        ledger.reap(now = 101)
+
+        assertEquals(false, ledger.lease(key.id)?.running)
+        assertEquals(true, ProcessHandle.of(other).map { it.isAlive }.orElse(false))
     }
 
     @Test

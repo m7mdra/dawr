@@ -8,6 +8,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 import kotlin.io.path.readText
@@ -398,6 +399,28 @@ class AcceptanceTest {
             assertEquals(0 to "emulator-5554\n", start("exec", lease, "--", "sh", "-c", "echo \$ANDROID_SERIAL").finish())
             assertTrue(runs(pid))
             assertEquals("running Pixel_7", home.resolve("boot-Pixel_7.log").readText().trim())
+        } finally {
+            ProcessHandle.of(pid.toLong()).ifPresent { it.destroy() }
+        }
+    }
+
+    @Test
+    fun `a second boot waits for the emulator that is still starting`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        oneShutDownAvd()
+        home.createDirectories().resolve("boot-Pixel_7.pid").writeText("damaged")
+        // It runs before adb lists it.
+        fake(tools, "emulator", "[ \"$1\" = -list-avds ] && echo Pixel_7 && exit; echo $$ > '$temp/starting'; exec sleep 50")
+        val lease = value("lease", start("claim").finish())
+        assertEquals(5, start("boot", lease, "--timeout", "1s").finish().first)
+        val pid = files("starting").single()
+        try {
+            val second = start("boot", lease)
+            Thread.sleep(1_500)
+            temp.resolve("pid").writeText("$pid\n")
+
+            assertEquals(0, second.finish().first)
+            assertEquals(1, temp.resolve("calls").readLines().count { it == "emulator -avd Pixel_7" })
         } finally {
             ProcessHandle.of(pid.toLong()).ifPresent { it.destroy() }
         }

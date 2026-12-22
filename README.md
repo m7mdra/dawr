@@ -97,7 +97,7 @@ When `dawr exec` itself is killed, the next `dawr` command stops what it left ru
 dawr boot 7-k3f9x2mq
 ```
 
-It returns when Android or iOS has started, and exits 5 when that takes longer than `--timeout`, which is 5 minutes by default. The device keeps running afterwards. What an emulator prints is in `boot-NAME.log` in the folder of the ledger.
+It returns when Android or iOS has started, and exits 5 when that takes longer than `--timeout`, which is 5 minutes by default. Run it again to wait longer. The device keeps running afterwards. What an emulator prints is in `boot-NAME.log` in the folder of the ledger.
 
 ## Queue
 

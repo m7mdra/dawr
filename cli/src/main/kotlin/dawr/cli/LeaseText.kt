@@ -3,10 +3,10 @@ package dawr.cli
 import dawr.core.ClaimResult
 import dawr.core.Device
 import dawr.core.DeviceState
-import dawr.core.HolderKey
 
-internal fun useLine(key: HolderKey, device: Device) =
-    "dawr exec $key -- <command>" + if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
+/** Only `claim` and `wait` print the secret of a [lease]. */
+internal fun useLine(lease: String, device: Device) =
+    "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
 
 /** What an agent reads when it gets a device. */
 internal fun ClaimResult.Granted.toText(): String {
@@ -17,7 +17,7 @@ internal fun ClaimResult.Granted.toText(): String {
         "device: ${device.id} ($details)",
         "idle timeout: ${exactDuration(idleSecs)}",
         "boot: dawr boot $key".takeIf { shutDown },
-        "use: ${useLine(key, device)}",
+        "use: ${useLine("$key", device)}",
         "release: dawr release $key",
     ).joinToString("\n")
 }

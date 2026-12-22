@@ -278,7 +278,7 @@ class ExecCommandTest {
 
         val run = exec(*sh("touch ran"))
 
-        assertEquals(Run(4, "", "android:avd:Pixel_7 is shutdown, so the command did not run. Start it with `dawr boot $lease`.\n"), run)
+        assertEquals(Run(4, "", "android:avd:Pixel_7 is shutdown, so the command did not run. Start it with `dawr boot LEASE`.\n"), run)
     }
 
     @Test
@@ -287,7 +287,7 @@ class ExecCommandTest {
         lease = dawr("claim", "--platform", "ios").out.lines().first().removePrefix("lease: ")
         found = listOf(iPhone.copy(state = DeviceState.SHUTDOWN))
 
-        assertEquals(Run(4, "", "${iPhone.id} is shutdown, so the command did not run. Start it with `dawr boot $lease`.\n"), exec(*sh("touch ran")))
+        assertEquals(Run(4, "", "${iPhone.id} is shutdown, so the command did not run. Start it with `dawr boot LEASE`.\n"), exec(*sh("touch ran")))
         assertFalse(temp.resolve("ran").exists())
     }
 
