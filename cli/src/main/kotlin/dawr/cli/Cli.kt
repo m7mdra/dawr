@@ -1,0 +1,55 @@
+package dawr.cli
+
+import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CliktError
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.PrintHelpMessage
+import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.core.parse
+import com.github.ajalt.clikt.core.subcommands
+import dawr.core.DawrHome
+import dawr.core.ExitCode
+import dawr.core.Ledger
+import java.time.Clock
+
+/** Parses the arguments, runs one command and returns its exit code. */
+class Cli(
+    private val env: Map<String, String>,
+    private val clock: Clock,
+    private val out: (String) -> Unit,
+    private val err: (String) -> Unit,
+) {
+    fun run(args: List<String>): Int {
+        val root = DawrCommand().subcommands(StatusCommand(::openLedger, clock, out))
+        return try {
+            root.parse(args)
+            ExitCode.SUCCESS.code
+        } catch (stop: CliktError) {
+            val code = exitCode(stop)
+            root.getFormattedHelp(stop)?.takeIf { it.isNotBlank() }?.let(if (code == ExitCode.SUCCESS.code) out else err)
+            code
+        } catch (failure: Throwable) {
+            err("dawr: ${describe(failure)}")
+            UNEXPECTED_FAILURE
+        }
+    }
+
+    private fun openLedger() = Ledger.open(DawrHome.resolve(env))
+
+    private fun exitCode(stop: CliktError) = when {
+        stop is UsageError || stop is PrintHelpMessage && stop.error -> ExitCode.USAGE.code
+        else -> stop.statusCode
+    }
+
+    private fun describe(failure: Throwable) =
+        (failure.message ?: failure.javaClass.simpleName).replace(Regex("\\s+"), " ")
+
+    private companion object {
+        const val UNEXPECTED_FAILURE = 1
+    }
+}
+
+private class DawrCommand : CliktCommand(name = "dawr") {
+    override fun help(context: Context) = "Lets coding agents take turns on test devices."
+    override fun run() = Unit
+}
