@@ -68,6 +68,18 @@ class QueueTest {
     }
 
     @Test
+    fun `a ticket counts for every device that it fits`() = withLedger { ledger ->
+        val names = listOf("one", "two").onEach { ledger.device(it) }
+        names.forEach { ledger.hold(want = Want(device = it)) }
+        ledger.join("a", want = Want(device = "one"))
+        ledger.join("b")
+        val expected = mapOf("android:one" to 2, "android:two" to 1)
+
+        assertEquals(expected, assertIs<ClaimResult.Busy>(ledger.claim("c")).held.associate { it.device.id to it.waiting })
+        assertEquals(expected, ledger.listDevices().associate { it.device.id to it.waiting })
+    }
+
+    @Test
     fun `tickets are served by priority and then in order`() = withLedger { ledger ->
         ledger.device("one")
         var key = ledger.hold()

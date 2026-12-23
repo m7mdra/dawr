@@ -211,9 +211,9 @@ class CliTest {
         found = { Discovery(listOf(pixel, tablet)) }
 
         val expected = """
-            ID                   NAME     OS          STATE     LEASE  HOLDER
-            android:avd:Pixel_7  Pixel_7  Android 14  online    7      login-tests
-            android:avd:Tablet   Tablet   -           shutdown  -      -
+            ID                   NAME     OS          STATE     LEASE  HOLDER       WAITING
+            android:avd:Pixel_7  Pixel_7  Android 14  online    7      login-tests  -
+            android:avd:Tablet   Tablet   -           shutdown  -      -            -
 
         """.trimIndent()
 
@@ -229,8 +229,8 @@ class CliTest {
 
         val expected = """{"devices":[""" +
             """{"id":"android:avd:Pixel_7","kind":"android_emu","native_id":"emulator-5554","name":"Pixel_7","os":"Android 14","state":"online",""" +
-            """"lease":{"id":7,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":9280,"last_activity":9880,"idle_secs":1800,"expires_at":null,"ending":false,"confirmed":true,"running":false}},""" +
-            """{"id":"android:avd:Tablet","kind":"android_emu","native_id":"Tablet","name":"Tablet","os":null,"state":"shutdown","lease":null}]}""" + "\n"
+            """"lease":{"id":7,"device_id":"android:avd:Pixel_7","owner":"login-tests","owner_kind":"agent","purpose":"login","granted_at":9280,"last_activity":9880,"idle_secs":1800,"expires_at":null,"ending":false,"confirmed":true,"running":false},"waiting":0},""" +
+            """{"id":"android:avd:Tablet","kind":"android_emu","native_id":"Tablet","name":"Tablet","os":null,"state":"shutdown","lease":null,"waiting":0}]}""" + "\n"
 
         assertEquals(Run(0, expected, ""), dawr("list", "--json"))
     }
@@ -361,6 +361,20 @@ class CliTest {
         """.trimIndent()
         assertEquals(Run(3, "", expected), dawr("claim"))
         assertEquals(Run(3, "", expected), dawr("claim", "--json"))
+    }
+
+    @Test
+    fun `a busy claim and the list show how many wait`() {
+        found = { Discovery(listOf(pixel)) }
+        claimed()
+        repeat(2) { dawr("claim", "--queue") }
+
+        val busy = dawr("claim")
+
+        assertEquals(3, busy.code)
+        assertContains(busy.err, "android:avd:Pixel_7  held by login-tests for 0s, idle expiry in 30m, 2 waiting\n")
+        assertContains(dawr("list").out, Regex("HOLDER +WAITING\n.* login-tests +2\n"))
+        assertContains(dawr("list", "--json").out, "\"waiting\":2")
     }
 
     @Test

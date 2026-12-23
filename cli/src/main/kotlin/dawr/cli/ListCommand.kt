@@ -22,7 +22,7 @@ internal class ListCommand(
 ) : CliktCommand(name = "list") {
     private val json by option("--json", help = "Print JSON").flag()
 
-    override fun help(context: Context) = "Finds the devices and lists them with their state and holder."
+    override fun help(context: Context) = "Finds the devices and lists them with their state, their holder and how many wait for them."
 
     override fun run() {
         val devices = openLedger().use { ledger ->
@@ -38,7 +38,9 @@ internal class ListCommand(
 
     private fun text(devices: List<ListedDevice>): String {
         if (devices.isEmpty()) return "No devices found."
-        val rows = devices.map { (device, lease) -> listOf(device.id, device.name, device.os, device.state.id, lease?.id, lease?.let(::holder)) }
-        return table(listOf("ID", "NAME", "OS", "STATE", "LEASE", "HOLDER"), rows).joinToString("\n")
+        val rows = devices.map { (device, lease, waiting) ->
+            listOf(device.id, device.name, device.os, device.state.id, lease?.id, lease?.let(::holder), waiting.takeIf { it > 0 })
+        }
+        return table(listOf("ID", "NAME", "OS", "STATE", "LEASE", "HOLDER", "WAITING"), rows).joinToString("\n")
     }
 }

@@ -6,10 +6,11 @@ import java.time.Instant
 class NativeIdTakenException(nativeId: String, deviceId: String) :
     Exception("$nativeId is already registered as $deviceId.")
 
-/** Every device with its active lease. */
+/** Every device with its active lease and the number of those who wait for it. */
 fun Ledger.listDevices(): List<ListedDevice> = read { db ->
     val leases = activeLeases(db).associateBy { it.deviceId }
-    devices(db).map { ListedDevice(it, leases[it.id]) }
+    val waiting = waitingPerDevice(db)
+    devices(db).map { ListedDevice(it, leases[it.id], waiting[it.id] ?: 0) }
 }
 
 /** Registers a device by hand. The same name again updates it. */

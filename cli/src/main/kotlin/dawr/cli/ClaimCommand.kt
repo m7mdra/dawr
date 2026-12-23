@@ -122,7 +122,7 @@ internal class ClaimCommand(
     """.trimIndent()
 
     private fun busy(held: List<ListedDevice>) = listOf(
-        lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) }),
+        lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) + if (it.waiting > 0) ", ${it.waiting} waiting" else "" }),
         "queue: run `dawr claim --wait`, or `dawr claim --queue` and then",
         "       `dawr wait --ticket N` as a background command",
         "ask: run `dawr claim --device ID --wait --ask \"REASON\"` to ask the holder for its device",
