@@ -134,6 +134,57 @@ class RequestsTest {
         assertEquals(emptyList(), ledger.status().requests)
     }
 
+    private fun Ledger.order() = status().queue.map { it.owner }
+
+    @Test
+    fun `after a yes the one who asked goes before agents that have waited longer, and behind people`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.claim("patient")
+        ledger.ask("asker")
+        ledger.write { it.execute("INSERT INTO tickets(owner, owner_kind, want, created_at, token_hash, status) VALUES ('Kim', 'human', '{\"device\":\"android:Q\"}', 101, 'x', 'waiting')") }
+        ledger.takeRequest(key.id, now = 105)
+        assertEquals(listOf("patient", "asker", "Kim"), ledger.order())
+
+        ledger.release(key, now = 107)
+
+        assertEquals(listOf("Kim", "asker", "patient"), ledger.order())
+    }
+
+    @Test
+    fun `the yes of a person counts too`() = withLedger { ledger ->
+        ledger.claimAsPerson("android:P", "Sam", null, null, both, now = 100)
+        ledger.claim("patient")
+        ledger.ask("asker")
+        val lease = ledger.takeRequestsToPeople(now = 105).single().leaseId
+
+        ledger.releaseAsPerson(lease, now = 107)
+
+        assertEquals(listOf("asker", "patient"), ledger.order())
+    }
+
+    @Test
+    fun `only a holder who has seen the request can say yes`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.claim("patient")
+        ledger.ask("asker")
+
+        ledger.release(key, now = 107)
+
+        assertEquals(listOf("patient", "asker"), ledger.order())
+    }
+
+    @Test
+    fun `a lease that ends without its holder is not a yes`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.claim("patient")
+        ledger.ask("asker")
+        ledger.takeRequest(key.id, now = 105)
+
+        ledger.revoke(key.id, null, now = 107)
+
+        assertEquals(listOf("patient", "asker"), ledger.order())
+    }
+
     @Test
     fun `asking needs one device that someone holds`() = withLedger { ledger ->
         ledger.hold()

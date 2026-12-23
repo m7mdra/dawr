@@ -48,6 +48,7 @@ fun Ledger.queueAsPerson(deviceId: String, person: String, purpose: String?, ans
 /** A running command may finish. The device is free after that. */
 fun Ledger.releaseAsPerson(leaseId: Long, now: Long) = ending(leaseId, now) { db, lease ->
     if (lease.ending) refuse("Lease $leaseId is already ending.")
+    if (lease.ofPerson) sayYes(db, leaseId)
     end(db, lease, "released", now, BY_PERSON.takeUnless { lease.ofPerson })
 }
 

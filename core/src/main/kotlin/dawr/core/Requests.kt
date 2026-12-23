@@ -73,13 +73,22 @@ private fun putInFrontOfAgents(db: Connection, ticket: Ticket, lost: HolderKey, 
     val hash = db.query("SELECT token_hash FROM leases WHERE id = ?", lost.id) { it.getString("token_hash") }.ifEmpty { throw UnknownLeaseException("There is no lease ${lost.id}.") }
     lost.check("lease", hash.single())
     if (takenOver(db, lost.id)?.deviceId != device.id) throw NotTakenOverException("Lease ${lost.id} is not one that a person took over and still has.")
+    putInFrontOfAgents(db, ticket.id)
+}
+
+private fun putInFrontOfAgents(db: Connection, ticketId: Long) {
     val front = db.query("SELECT coalesce(max(priority), 0) + 1 AS front FROM tickets WHERE status = 'waiting' AND owner_kind <> 'human'") { it.getInt("front") }.single()
-    db.execute("UPDATE tickets SET priority = ? WHERE id = ?", front, ticket.id)
+    db.execute("UPDATE tickets SET priority = ? WHERE id = ?", front, ticketId)
     db.execute("UPDATE tickets SET priority = priority + ? WHERE status = 'waiting' AND owner_kind = 'human'", front + 1)
 }
 
 /** The open request to the holder of a lease. */
 fun Ledger.request(key: HolderKey, now: Long): Request? = asHolder(key, now) { db, lease -> openRequest(db, lease.id) }
+
+/** The holder gives its device back. That is a yes to a request that it has seen, so the one who asked goes before the other agents. */
+internal fun sayYes(db: Connection, leaseId: Long) {
+    openRequest(db, leaseId)?.takeIf { it.seen }?.let { putInFrontOfAgents(db, it.ticketId) }
+}
 
 /** The holder says no. Whoever asked reads the [message] and stays in the queue. */
 fun Ledger.decline(key: HolderKey, message: String, now: Long): Request = asHolder(key, now) { db, lease -> decline(db, lease, message, now) }

@@ -20,7 +20,11 @@ fun Ledger.releaseNow(key: HolderKey, now: Long): Lease = release(key, "released
 private fun Ledger.release(key: HolderKey, reason: String, now: Long, mayBeEnding: Boolean): Lease {
     val lease = asHolder(key, now, mayBeEnding) { db, lease ->
         // When a person stops the command, their reason stays, because the agent has to read it.
-        lease.also { if (!it.ending || mayFinish(db, it.id)) end(db, it, reason, now) }
+        lease.also {
+            if (it.ending && !mayFinish(db, it.id)) return@also
+            sayYes(db, it.id)
+            end(db, it, reason, now)
+        }
     }
     finish(lease.id, now)
     return lease.copy(ending = read(::activeLeases).any { it.id == lease.id })
