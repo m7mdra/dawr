@@ -28,8 +28,8 @@ internal class AndroidProcesses private constructor(private val processes: List<
 
         const val QUESTION = "echo $$; ps -A -o PID,PPID,USER,ETIME,NAME; dumpsys activity processes | grep -A 20 'Instrumentation #'; true"
 
-        /** The shell user also runs these two parts of Android. */
-        private val system = setOf("adbd", "com.android.shell")
+        /** The shell user also runs these parts of Android. `adbd` starts `abb` for the first install and keeps it. */
+        private val system = setOf("adbd", "abb", "com.android.shell")
         private val process = Regex("(\\d+)\\s+(\\d+)\\s+(\\S+)\\s+(?:(\\d+)-)?(?:(\\d+):)?(\\d+):(\\d+)\\s+(.+)")
         private val testProcess = Regex("ProcessRecord\\{\\S+ (\\d+):")
         private val testedApp = Regex("mTargetInfo=ApplicationInfo\\{\\S+ ([A-Za-z0-9._]+)\\}")
