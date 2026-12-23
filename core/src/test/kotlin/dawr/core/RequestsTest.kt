@@ -74,6 +74,29 @@ class RequestsTest {
     }
 
     @Test
+    fun `free devices that fit can be used instead of the one that is held`() = withLedger { ledger ->
+        ledger.write { db ->
+            db.execute("UPDATE devices SET os_num = 30")
+            listOf(
+                listOf("android:avd:A", "android_emu", "online", 34), listOf("android:R", "android_real", "shutdown", 34), listOf("android:S", "android_real", "online", 34),
+                listOf("android:T", "android_real", "offline", 34), listOf("android:U", "android_real", "out_of_service", 34), listOf("ios:V", "ios_real", "online", 27),
+            ).forEach { (id, kind, state, os) -> db.execute("INSERT INTO devices(id, kind, native_id, name, state, os_num, last_seen) VALUES (?, ?, ?, ?, ?, ?, 1)", id, kind, id, id, state, os) }
+        }
+        ledger.hold()
+        ledger.hold(device = "Q")
+        val asked = ledger.ask("asker").ticket
+
+        assertEquals(listOf("android:S", "android:R", "android:avd:A"), ledger.freeInstead(asked).map { it.id })
+
+        ledger.write { it.execute("UPDATE tickets SET want = '{\"device\":\"android:P\",\"kind\":\"real\",\"min_os\":34}'") }
+        assertEquals(emptyList(), ledger.freeInstead(asked).map { it.id })
+        ledger.write { it.execute("UPDATE devices SET os_num = 34 WHERE id = 'android:P'") }
+        assertEquals(listOf("android:S", "android:R"), ledger.freeInstead(asked).map { it.id })
+        ledger.cancel(asked, now = 106)
+        assertEquals(emptyList(), ledger.freeInstead(asked))
+    }
+
+    @Test
     fun `only the holder can decline`() = withLedger { ledger ->
         val key = ledger.hold()
         ledger.ask("asker")

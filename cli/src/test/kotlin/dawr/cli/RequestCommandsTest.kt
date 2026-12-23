@@ -1,10 +1,12 @@
 package dawr.cli
 
+import dawr.core.Device
 import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import dawr.core.HolderKey
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.sql.DriverManager
@@ -34,7 +36,7 @@ class RequestCommandsTest {
         override fun discover() = Discovery(
             listOf("Pixel_7", "Tablet").map { FoundDevice("android:avd:$it", DeviceKind.ANDROID_EMU, "emulator-$it", it, "Android 14", 34, DeviceState.ONLINE) },
         )
-        override fun isAtItsAddress(device: dawr.core.Device) = true
+        override fun isAtItsAddress(device: Device) = true
     }
 
     private fun dawr(vararg args: String, out: StringBuffer = StringBuffer(), err: StringBuffer = StringBuffer()): Run {
@@ -169,9 +171,11 @@ class RequestCommandsTest {
             "$err",
             """
             holder declined: two more minutes
+            These devices are free, and you can use any of them:
+              android:avd:Tablet  Tablet, Android 14
+              take one: dawr cancel $ticket, then dawr claim --device ID
             Ticket 1 keeps its place for 2m.
               keep waiting: dawr wait --ticket $ticket
-              another device: dawr cancel $ticket, then pick one from `dawr list`
             """.trimIndent(),
         )
 
@@ -184,8 +188,9 @@ class RequestCommandsTest {
     }
 
     @Test
-    fun `a no ends a wait for a ticket too`() {
+    fun `a no ends a wait for a ticket too, and says when nothing else is free`() {
         val lease = hold()
+        hold(device = "Tablet")
         val ticket = ask()
         val waiting = CompletableFuture.supplyAsync { dawr("wait", "--ticket", ticket) }
         until("the wait") { sql("SELECT count(*) FROM tickets WHERE waiter_pid IS NOT NULL") == listOf("1") }
@@ -194,7 +199,25 @@ class RequestCommandsTest {
 
         val ended = waiting.result()
         assertEquals(5, ended.code)
-        assertContains(ended.err, "keep waiting: dawr wait --ticket $ticket")
+        assertContains(
+            ended.err,
+            """
+            holder declined: two more minutes
+            No other device that fits is free.
+            Ticket 1 keeps its place for 2m.
+              keep waiting: dawr wait --ticket $ticket
+              leave the queue: dawr cancel $ticket
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `a no names five free devices at most`() {
+        val free = (1..7).map { Device("android:$it", DeviceKind.ANDROID_REAL, "$it", "Phone\n$it", null, DeviceState.SHUTDOWN) }
+
+        val lines = afterNo("no", HolderKey(3, "k3f9x2mq"), free).lines()
+
+        assertEquals(listOf("  android:1  Phone 1, shutdown", "  android:5  Phone 5, shutdown", "  and 2 more in `dawr list`"), listOf(lines[2], lines[6], lines[7]))
     }
 
     private fun claim(owner: String, device: String, vararg more: String, err: StringBuffer) = dawr("claim", "--device", device, "--owner", owner, *more, err = err)
@@ -207,7 +230,7 @@ class RequestCommandsTest {
 
         val first = dawr("wait", "--ticket", ticket, "--timeout", "9s")
         assertEquals(5, first.code)
-        assertContains(first.err, "holder declined: two more minutes\nTicket 1 keeps its place")
+        assertContains(first.err, "holder declined: two more minutes\nThese devices are free")
 
         val next = dawr("wait", "--ticket", ticket, "--timeout", "1s")
         assertEquals(5, next.code)
@@ -224,7 +247,8 @@ class RequestCommandsTest {
 
         assertEquals(5, late.code)
         val ticket = checkNotNull(Regex("keep waiting: dawr wait --ticket (\\S+)").find(late.err)).groupValues[1]
-        assertContains(late.err, "holder declined: all day\nTicket 2 keeps its place for 2m.")
+        assertContains(late.err, "holder declined: all day\nThese devices are free")
+        assertContains(late.err, "Ticket 2 keeps its place for 2m.")
         assertContains(dawr("wait", "--ticket", ticket, "--timeout", "1s").err, "wait timed out: ticket 2 is at position 2.")
     }
 
@@ -238,7 +262,8 @@ class RequestCommandsTest {
         val wait = dawr("wait", "--ticket", late, "--timeout", "1s")
 
         assertEquals(5, wait.code)
-        assertContains(wait.err, "holder declined: all day\nTicket 2 keeps its place for 2m.")
+        assertContains(wait.err, "holder declined: all day\nThese devices are free")
+        assertContains(wait.err, "Ticket 2 keeps its place for 2m.")
         assertContains(dawr("wait", "--ticket", late, "--timeout", "1s").err, "wait timed out: ticket 2 is at position 2.")
     }
 

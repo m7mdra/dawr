@@ -29,6 +29,7 @@ import dawr.core.Want
 import dawr.core.WantedKind
 import dawr.core.claim
 import dawr.core.duration
+import dawr.core.freeInstead
 import dawr.core.refreshDevices
 import java.time.Clock
 
@@ -102,7 +103,7 @@ internal class ClaimCommand(
     }
 
     private fun waitFor(ledger: Ledger, queued: ClaimResult.Queued): ClaimResult.Granted {
-        queued.notAsked?.declined?.let { throw CliktError(afterNo(it, queued.ticket), statusCode = ExitCode.WAIT_TIMED_OUT.code) }
+        queued.notAsked?.declined?.let { throw CliktError(afterNo(it, queued.ticket, ledger.freeInstead(queued.ticket)), statusCode = ExitCode.WAIT_TIMED_OUT.code) }
         err("dawr: waiting with ticket ${queued.ticket} at position ${queued.position}")
         return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid) } as Turn.Granted).lease
     }
