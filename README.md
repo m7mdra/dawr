@@ -61,10 +61,10 @@ When a lease is released while a command runs, the command may finish. The devic
 
 ## Running commands
 
-`dawr exec` passes input, output and errors through and exits with the code of the command. `{device}` in an argument becomes the adb serial or the UDID:
+`dawr exec` passes input, output and errors through and exits with the code of the command. `"{device}"` in an argument becomes the adb serial or the UDID. Keep the quotes: zsh swallows a bare `{device}` that stands before a `>`.
 
 ```sh
-dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d {device}
+dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d "{device}"
 ```
 
 | Variable | Value |
@@ -77,9 +77,9 @@ dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d {device}
 `exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and React Native and Expo commands that do not name the leased device:
 
 ```sh
-dawr exec 7-k3f9x2mq -- npx expo run:android --device {device}
-dawr exec 7-k3f9x2mq -- npx react-native run-ios --udid {device}
-dawr exec 7-k3f9x2mq -- npm run android -- --device {device}
+dawr exec 7-k3f9x2mq -- npx expo run:android --device "{device}"
+dawr exec 7-k3f9x2mq -- npx react-native run-ios --udid "{device}"
+dawr exec 7-k3f9x2mq -- npm run android -- --device "{device}"
 ```
 
 It reads only the command line, so it does not see what a script does. The command line also goes into the event log, so keep passwords out of it.

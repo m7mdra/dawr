@@ -350,6 +350,23 @@ class AcceptanceTest {
         assertEquals(0, shell.waitFor())
     }
 
+    /** zsh takes a bare `{device} >` as the name of a file handle. */
+    @Test
+    fun `the placeholder that a claim prints works in zsh before a redirect`() {
+        val zsh = listOf("/bin/zsh", "/usr/bin/zsh").firstOrNull { Files.isExecutable(Path.of(it)) }
+        assumeTrue(zsh != null)
+        onePhone()
+        val claim = start("claim").finish()
+        val placeholder = Regex("\\((\\S+) expands to").find(claim.second)!!.groupValues[1]
+        val line = "'${System.getProperty("dawr.bin")}' exec ${value("lease", claim)} -- echo $placeholder > '$temp/named'"
+
+        val shell = ProcessBuilder(zsh, "-f", "-c", line).redirectErrorStream(true)
+            .apply { environment() += mapOf("DAWR_HOME" to "$home", "JAVA_HOME" to System.getProperty("java.home"), "PATH" to "$tools:${System.getenv("PATH")}") }.start()
+
+        assertEquals("" to 0, shell.inputReader().readText() to shell.waitFor())
+        assertEquals("PHONE0001\n", temp.resolve("named").readText())
+    }
+
     @Test
     fun `exec for another phone installs nothing`() {
         assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())

@@ -34,7 +34,7 @@ internal class ExecCommand(
     private val key by leaseArgument()
     private val max by option("--max", help = "Stop the command after this time, such as 90s, 30m or 2h, and exit ${ExitCode.MAX_EXCEEDED.code}")
         .convert { parseDuration(it) ?: fail("use a time such as 90s, 30m or 2h") }
-    private val command by argument("COMMAND", help = "The command, after --. {device} becomes the adb serial or the UDID").multiple(required = true)
+    private val command by argument("COMMAND", help = "The command, after --. \"{device}\" becomes the adb serial or the UDID").multiple(required = true)
 
     override fun help(context: Context) = "Runs a command on the device of a lease. The lease does not expire while it runs."
 

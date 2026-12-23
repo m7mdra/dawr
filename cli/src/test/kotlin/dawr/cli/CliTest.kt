@@ -308,7 +308,7 @@ class CliTest {
             lease: $key
             device: android:avd:Pixel_7 (emulator-5554, Android 14)
             idle timeout: 30m
-            use: dawr exec $key -- <command>    ({device} expands to emulator-5554)
+            use: dawr exec $key -- <command>    ("{device}" expands to emulator-5554)
             release: dawr release $key
 
         """.trimIndent()
@@ -533,7 +533,7 @@ class CliTest {
             lease: $key
             device: android:avd:Pixel_7 (emulator-5554, Android 14)
             idle timeout: 30m
-            use: dawr exec $key -- <command>    ({device} expands to emulator-5554)
+            use: dawr exec $key -- <command>    ("{device}" expands to emulator-5554)
             release: dawr release $key
 
         """.trimIndent()

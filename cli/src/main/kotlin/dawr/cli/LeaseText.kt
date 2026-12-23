@@ -6,9 +6,9 @@ import dawr.core.DeviceState
 import dawr.core.Lease
 import dawr.core.duration
 
-/** Only `claim` and `wait` print the secret of a [lease]. */
+/** Only `claim` and `wait` print the secret of a [lease]. The quotes are for zsh, which takes a bare `{device} >` as the name of a file handle. */
 internal fun useLine(lease: String, device: Device) =
-    "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    ({device} expands to ${device.nativeId})" else ""
+    "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    (\"{device}\" expands to ${device.nativeId})" else ""
 
 internal fun Lease.endForPeople(now: Long) = expiresAt?.let { "${duration(it - now)} left" } ?: "until released"
 
