@@ -28,7 +28,7 @@ fun loginItem(
     userHome: Path = Path(System.getProperty("user.home")),
 ): LoginItem? = when {
     app == null || goesAway(app) -> null
-    system.startsWith("Mac") -> FileLoginItem(userHome.resolve("Library/LaunchAgents/$APP_ID.plist"), launchAgent(app))
+    system.startsWith("Mac") -> FileLoginItem(userHome.resolve("Library/LaunchAgents/$APP_ID.plist"), launchAgent(app.substringBeforeLast("/Contents/MacOS/")))
     system.startsWith("Windows") -> env["APPDATA"]?.let {
         FileLoginItem(Path(it).resolve("Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd"), "@chcp 65001 >nul\r\n@start \"\" \"${app.replace("%", "%%")}\" $BACKGROUND\r\n")
     }
@@ -37,7 +37,8 @@ fun loginItem(
 
 private const val APP_ID = "io.github.m7mdra.dawr"
 
-private fun launchAgent(app: String) = """
+/** A program that launchd starts itself takes the keyboard focus. `open -g` leaves the app in front where it is. */
+private fun launchAgent(bundle: String) = """
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0">
@@ -46,7 +47,11 @@ private fun launchAgent(app: String) = """
         <string>$APP_ID</string>
         <key>ProgramArguments</key>
         <array>
-            <string>${app.replace("&", "&amp;").replace("<", "&lt;")}</string>
+            <string>/usr/bin/open</string>
+            <string>-g</string>
+            <string>-a</string>
+            <string>${bundle.replace("&", "&amp;").replace("<", "&lt;")}</string>
+            <string>--args</string>
             <string>$BACKGROUND</string>
         </array>
         <key>RunAtLoad</key>
