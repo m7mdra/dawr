@@ -10,6 +10,12 @@ import dawr.core.duration
 internal fun useLine(lease: String, device: Device) =
     "dawr exec $lease -- <command>" + if (device.state == DeviceState.ONLINE) "    (\"{device}\" expands to ${device.nativeId})" else ""
 
+/** An agent without a label has the name of the user, so people are marked. */
+internal fun who(owner: String, kind: String, note: String? = null): String {
+    val notes = listOfNotNull("person".takeIf { kind == "human" }, note)
+    return if (notes.isEmpty()) owner else "$owner (${notes.joinToString(", ")})"
+}
+
 internal fun Lease.endForPeople(now: Long) = expiresAt?.let { "${duration(it - now)} left" } ?: "until released"
 
 /** What an agent reads when it gets a device. */

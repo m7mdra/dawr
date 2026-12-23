@@ -39,7 +39,7 @@ private fun noLease(call: ToolCall, platform: String?, hint: String = ""): Strin
     val starts = call.tool == "emulator" || call.tool == "simctl" && "boot" in call.args
     val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- $command"
     val filter = platform?.let { " --platform $it" }.orEmpty()
-    return "No lease for `$command`. Run `dawr claim$filter --purpose \"...\"`, then `$then`.$hint Do not work around this."
+    return "No lease for `$command`. Run `dawr claim$filter --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `$then`.$hint Do not work around this."
 }
 
 private const val SHOWN_CHARS = 120

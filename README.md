@@ -68,10 +68,12 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 ## Leases
 
 ```sh
-dawr claim --platform android --purpose "login tests"
+dawr claim --platform android --owner "test agent" --purpose "login tests"
 dawr exec 7-k3f9x2mq -- ./gradlew connectedDebugAndroidTest
 dawr release 7-k3f9x2mq
 ```
+
+`--owner` is the name that others see. Without it, and without `DAWR_OWNER`, that is the name of the user. `dawr list` and `dawr status` mark people with `(person)`.
 
 The part after the dash is a secret that only `claim` or `wait` prints, once. `exec`, `renew` and `release` exit 8 without it, and the ledger keeps only its hash. An agent that loses it has to wait until the lease expires.
 
@@ -186,7 +188,8 @@ Put this in the `CLAUDE.md` or `AGENTS.md` of a project, or in your own one. It 
 Never run adb, emulator, xcrun simctl, xcodebuild -destination, flutter run/test
 on a device, react-native run-*, expo run:*, or gradle connected*/install*
 tasks directly.
-1. dawr claim ...   (add --queue if busy, then run `dawr wait --ticket N` in the background)
+1. dawr claim --owner "<your name>" --purpose "<your task>" ...
+   (add --queue if busy, then run `dawr wait --ticket N` in the background)
    A busy answer shows how many wait already. If that is too many, claim another device.
    If the device is shut down, run: dawr boot <lease>
 2. Run every device command as: dawr exec <lease> -- <cmd>

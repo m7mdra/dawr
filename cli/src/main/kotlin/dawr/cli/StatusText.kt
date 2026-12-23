@@ -25,13 +25,13 @@ internal class StatusText(private val clock: Clock) {
                         it.running -> "running"
                         else -> idle
                     }
-                    listOf(it.id, it.deviceId, it.owner, it.purpose, duration(now - it.grantedAt), state)
+                    listOf(it.id, it.deviceId, who(it.owner, it.ownerKind), it.purpose, duration(now - it.grantedAt), state)
                 },
             ),
             section(
                 "Queue",
                 listOf("ID", "OWNER", "WANTS", "WAITING"),
-                status.queue.map { listOf(it.id, it.owner, it.want, duration(now - it.createdAt)) },
+                status.queue.map { listOf(it.id, who(it.owner, it.ownerKind), it.want, duration(now - it.createdAt)) },
             ),
             section(
                 "Requests",

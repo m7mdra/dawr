@@ -489,7 +489,7 @@ class GuardTest {
     @Test
     fun `the message says what to run`() {
         assertEquals(
-            "No lease for `adb install app.apk`. Run `dawr claim --platform android --purpose \"...\"`, then `dawr exec LEASE -- adb install app.apk`. " +
+            "No lease for `adb install app.apk`. Run `dawr claim --platform android --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `dawr exec LEASE -- adb install app.apk`. " +
                 "Do not work around this.",
             denial("cd x && adb install app.apk"),
         )
@@ -498,11 +498,11 @@ class GuardTest {
         assertContains(assertNotNull(denial("adb kill-server")), "cuts off every other agent")
         assertContains(assertNotNull(denial("xcrun simctl boot X")), "`xcrun simctl boot X`")
         assertEquals(
-            "No lease for `npx expo run:ios`. Run `dawr claim --platform ios --purpose \"...\"`, then `dawr exec LEASE -- npx expo run:ios`. " +
+            "No lease for `npx expo run:ios`. Run `dawr claim --platform ios --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `dawr exec LEASE -- npx expo run:ios`. " +
                 "Name the device there with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS. Do not work around this.",
             denial("npx expo run:ios"),
         )
         assertContains(assertNotNull(denial("npx expo start --ios")), "Use `expo run:ios --device \"{device}\"`")
-        assertContains(assertNotNull(denial("flutter run")), "dawr claim --purpose")
+        assertContains(assertNotNull(denial("flutter run")), "dawr claim --owner")
     }
 }
