@@ -82,7 +82,7 @@ private val python get() = DeviceTool("ios") { args ->
     after("-m", args) { it == "pymobiledevice3" }?.let(::pymobiledeviceUsesDevice) == true || after("-m", args) { it == "tidevice" }?.let(::tideviceUsesDevice) == true
 }
 
-private fun opensSimulator(args: List<String>) = args.any { it.trimEnd('/').substringAfterLast('/').removeSuffix(".app") == "Simulator" || it == "com.apple.iphonesimulator" }
+private fun opensSimulator(args: List<String>) = args.any { it.trimEnd('/').substringAfterLast('/').removeSuffix(".app").equals("Simulator", ignoreCase = true) || it == "com.apple.iphonesimulator" }
 
 private val objectionOptions = setOf("-h", "--host", "-p", "--port", "-ah", "--api-host", "-ap", "--api-port", "-g", "--gadget", "-n", "--name", "-S", "--serial")
 

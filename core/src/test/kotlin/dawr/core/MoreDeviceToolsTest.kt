@@ -149,13 +149,45 @@ class MoreDeviceToolsTest {
         "pkill -x adb",
         "pkill -fi simulator",
         "pkill qemu",
+        "pkill -l adb",
+        "pkill -v node",
+        "pkill --inverse node",
+        "pkill --ignore-case ADB",
+        "pkill --full 'adb shell'",
+        "pkill -f Library/Android/sdk/emulator/emulator",
+        "pkill -f Android/sdk/emulator",
+        "pkill -f Android/Sdk/emulator/qemu",
+        "pkill -f Library/Android/sdk/platform-tools/adb",
+        "pkill -f /Users/sam/Library/Android/sdk/platform-tools",
+        "pkill -f /opt/android/platform-tools/adb",
+        "pkill -f \"\$ANDROID_HOME/emulator/emulator\"",
+        "pkill -f \"\${ANDROID_HOME}/platform-tools/adb\"",
+        "pkill -f ~/Library/Android/sdk/emulator",
+        "pkill -f 'emulator.*-avd Medium_Phone'",
+        "pkill -f 'qemu.*Medium_Phone'",
+        "pkill -f '(emulator|qemu).*Medium_Phone'",
+        "pkill -f '[e]mulator.*Medium_Phone'",
+        "pkill -f 'emulator @Medium_Phone'",
+        "pkill -f 'avd Medium_Phone'",
+        "pkill -f 'adb shell'",
+        "pkill -f 'adb -s'",
+        "pkill -f 'am instrument'",
+        "pkill -f 'node|adb install'",
         "taskkill /IM adb.exe /F",
         "launchctl remove com.apple.CoreSimulator.CoreSimulatorService",
         "osascript -e 'tell application \"Simulator\" to quit'",
+        "osascript -e 'tell application id \"com.apple.iphonesimulator\" to quit'",
         "sh -c 'killall adb'",
     ) { command ->
         assertContains(assertNotNull(denial(command)), "cuts off every other agent")
         assertContains(assertNotNull(otherDeviceIn(listOf("sh", "-c", command), phone, listOf(phone))), "cuts off every other agent")
+    }
+
+    @Test
+    fun `a pattern that names another device is blocked as well`() {
+        val command = "pkill -f 'adb -s 10.0.0.9:5555 install'"
+        assertContains(assertNotNull(denial(command)), "cuts off every other agent")
+        assertNotNull(otherDeviceIn(listOf("sh", "-c", command), phone, listOf(phone)))
     }
 
     @Test
@@ -168,7 +200,20 @@ class MoreDeviceToolsTest {
         "pkill -f firebase",
         "pkill -f 'cloud-firestore-emulator'",
         "pkill -x ad",
+        "pkill --exact ad",
         "pkill -P 123 adb",
+        "pkill -l",
+        "pkill -f 'firebase.*emulator'",
+        "pkill -f 'emulators:start'",
+        "pkill -f 'firebase emulator'",
+        "pkill -f 'java.*cloud-firestore-emulator-v1.19.jar'",
+        "pkill -f simulator-server",
+        "pkill -f /Users/sam/app/node_modules/.bin/vite",
+        "pkill -f \"\$PWD/node_modules\"",
+        "pkill -f \"\$PATTERN\"",
+        "pkill -f adblock",
+        "pkill -f avdmanager",
+        "pkill -f 'python3 -m http.server'",
         "pkill -f gradle",
         "pkill -f vite",
         "pgrep adb",
@@ -186,6 +231,7 @@ class MoreDeviceToolsTest {
         "android emulator start Pixel_7",
         "flutter emulators --launch Pixel_7",
         "open -a Simulator",
+        "open -a simulator",
         "mobilecli device boot --device X",
     ) { command -> assertContains(assertNotNull(denial(command)), "`dawr boot LEASE`") }
 }
