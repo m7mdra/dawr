@@ -196,6 +196,20 @@ class RequestCommandsTest {
     }
 
     @Test
+    fun `a no ends the wait of everybody who wanted to ask`() {
+        val lease = hold()
+        ask()
+        val late = checkNotNull(Regex("ticket: (\\S+)").find(claim("late", "Pixel_7", "--queue", "--ask", "me too").out)).groupValues[1]
+        dawr("decline", lease, "all day")
+
+        val wait = dawr("wait", "--ticket", late, "--timeout", "1s")
+
+        assertEquals(5, wait.code)
+        assertContains(wait.err, "holder declined: all day\nTicket 2 keeps its place for 2m.")
+        assertContains(dawr("wait", "--ticket", late, "--timeout", "1s").err, "wait timed out: ticket 2 is at position 2.")
+    }
+
+    @Test
     fun `asking needs a reason and declining a message`() {
         val lease = hold()
         ask()

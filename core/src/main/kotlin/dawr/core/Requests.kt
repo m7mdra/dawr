@@ -46,7 +46,11 @@ internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevi
     val earlier = requests(db, "r.lease_id = ? AND (r.declined_at IS NOT NULL OR t.status = 'waiting')", lease.id).firstOrNull()
     if (lease.ending) return NotAsked("the lease of ${lease.owner} is already ending")
     if (earlier?.declined != null) return NotAsked("the holder has already declined: ${earlier.declined}", earlier.declined)
-    if (earlier != null) return NotAsked("${earlier.owner} has already asked for this device")
+    if (earlier != null) {
+        val reason = "${earlier.owner} has already asked for this device"
+        db.record(Event(now, NOT_ASKED, device.id, lease.id, ticket.id, ticket.owner, reason))
+        return NotAsked(reason)
+    }
     db.execute("INSERT INTO requests(lease_id, ticket_id, reason, asked_at) VALUES (?, ?, ?, ?)", lease.id, ticket.id, ask.reason, now)
     db.record(Event(now, "asked", device.id, lease.id, ticket.id, ticket.owner, ask.reason))
     return null
@@ -150,8 +154,18 @@ internal fun openRequests(db: Connection) = requests(db, OPEN)
 
 private fun openRequest(db: Connection, leaseId: Long) = requests(db, "r.lease_id = ? AND $OPEN", leaseId).firstOrNull()
 
-/** What a ticket has asked, while the asked holder has the device. */
-internal fun requestOf(db: Connection, ticketId: Long): Request? = requests(db, "r.ticket_id = ? AND l.ended_at IS NULL", ticketId).firstOrNull()
+/**
+ * What a ticket has asked, while the asked holder has the device. For a ticket that could not ask because of another
+ * request, it is that request as soon as the holder has declined it.
+ */
+internal fun requestOf(db: Connection, ticketId: Long): Request? =
+    requests(db, "r.ticket_id = ? AND l.ended_at IS NULL", ticketId).firstOrNull()
+        ?: requests(db, "r.declined_at IS NOT NULL AND l.ended_at IS NULL AND $WANTED_TO_ASK", ticketId).firstOrNull()
+
+/** The event of a ticket that could not ask, because the holder already had a request. */
+private const val NOT_ASKED = "not_asked"
+
+private const val WANTED_TO_ASK = "EXISTS (SELECT 1 FROM events e WHERE e.lease_id = r.lease_id AND e.ticket_id = ? AND e.type = '$NOT_ASKED')"
 
 private const val OPEN = "r.declined_at IS NULL AND t.status = 'waiting' AND l.ended_at IS NULL"
 
