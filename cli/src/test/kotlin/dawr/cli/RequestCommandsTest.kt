@@ -228,6 +228,18 @@ class RequestCommandsTest {
     }
 
     @Test
+    fun `a ledger that fails after the command does not change its exit code`() {
+        val lease = hold()
+        ask()
+        sql("CREATE TRIGGER broken BEFORE UPDATE ON requests BEGIN SELECT RAISE(ABORT, 'broken'); END")
+
+        assertEquals(5, dawr("exec", lease, "--", "sh", "-c", "exit 5").code)
+
+        sql("DROP TRIGGER broken")
+        assertContains(dawr("exec", lease, "--", "true").err, "asker asks for android:avd:Pixel_7")
+    }
+
+    @Test
     fun `of two agents in one session the guard tells only the holder`() {
         val lease = hold()
         assertEquals(Triple(0, "", ""), hook("dawr exec $lease -- ./gradlew test", agent = "a1"))

@@ -224,7 +224,9 @@ class DeskScreenTest {
         val card = Card(device(), lease("human"), null, null, request)
 
         assertEquals(card, board(Card(device(), lease(), null, null, request), card).asked(emptySet()))
-        assertEquals(null, board(card).asked(setOf(7)))
+        assertEquals(null, board(card).asked(later = setOf(3)))
+        val next = card.copy(request = request.copy(ticketId = 4))
+        assertEquals(next, board(next).asked(later = setOf(3)))
         assertEquals(null, board(card.copy(request = null)).asked(emptySet()))
     }
 

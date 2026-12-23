@@ -22,6 +22,7 @@ import dawr.core.otherDeviceIn
 import dawr.core.refreshDevices
 import dawr.core.takeRequest
 import dawr.core.takenOver
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
 
@@ -59,7 +60,12 @@ internal class ExecCommand(
 
     /** An agent that waited for the command could not hear anything until now. */
     private fun tellHolder(ledger: Ledger, device: Device, lost: Boolean) {
-        val news = if (lost) ledger.takenOver(key)?.toText(key) else ledger.takeRequest(key.id, now())?.toText(device.id, "$key")
+        val news = try {
+            if (lost) ledger.takenOver(key)?.toText(key) else ledger.takeRequest(key.id, now())?.toText(device.id, "$key")
+        } catch (_: SQLException) {
+            // The command has run, so its exit code counts. The request stays open for the next look.
+            null
+        }
         news?.let { err("dawr: $it") }
     }
 
