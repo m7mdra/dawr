@@ -9,12 +9,12 @@ private val always = { _: List<String> -> true }
 
 private val deviceTools = mapOf(
     "adb" to DeviceTool("android") { args -> firstWord(args, setOf("-s", "-t", "-H", "-P", "-L")) !in setOf(null, "devices", "version", "help") },
-    "emulator" to DeviceTool("android") { args -> args.none { it in setOf("-list-avds", "-accel-check") || it.startsWith("-help") } },
+    "emulator" to DeviceTool("android") { args -> args.none { it in setOf("-list-avds", "-accel-check", "-webcam-list") || it.startsWith("-help") } },
     "scrcpy" to DeviceTool("android", always),
     "gradle" to DeviceTool("android", ::hasDeviceTask),
     "gradlew" to DeviceTool("android", ::hasDeviceTask),
     "simctl" to DeviceTool("ios") { args -> simctlWords(args).firstOrNull() !in setOf(null, "list", "help") },
-    "devicectl" to DeviceTool("ios") { args -> firstWord(args) !in setOf(null, "list", "help") },
+    "devicectl" to DeviceTool("ios") { args -> firstWord(args, setOf("-t", "--timeout", "-j", "--json-output", "-l", "--log-output")) !in setOf(null, "list", "help") },
     "xcodebuild" to DeviceTool("ios") { args -> args.zipWithNext().any { (option, value) -> option == "-destination" && !value.startsWith("generic/") } },
     "ios-deploy" to DeviceTool("ios", always),
     "idb" to DeviceTool("ios", always),
@@ -22,7 +22,7 @@ private val deviceTools = mapOf(
     "maestro" to DeviceTool(null, always),
 )
 
-internal fun simctlWords(args: List<String>) = plainWords(args, setOf("--set"))
+internal fun simctlWords(args: List<String>) = plainWords(args, setOf("--set", "--profiles"))
 
 private fun flutterUsesDevice(args: List<String>): Boolean {
     val device = optionValue(args, setOf("-d", "--device-id")) ?: args.firstOrNull { it.startsWith("-d") && it != "-d" }?.drop(2)
@@ -103,7 +103,7 @@ private fun appScript(words: List<String>, options: List<String>): AppRun? {
 }
 
 internal fun howToName(call: ToolCall) =
-    (if (call.tool == "npm") "after `--` " else "") + "with `--device {device}`, or with `--udid {device}` for React Native on iOS."
+    (if (call.tool == "npm") "after `--` " else "") + "with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS."
 
 internal fun cannotName(call: ToolCall, run: AppRun) =
-    "`${call.shown.joinToString(" ")}` opens the app on a device that you cannot choose. Use `expo run:${run.platform} --device {device}` with `dawr exec`."
+    "`${call.shown.joinToString(" ")}` opens the app on a device that you cannot choose. Use `expo run:${run.platform} --device \"{device}\"` with `dawr exec`."

@@ -89,13 +89,14 @@ class OtherDevicesTest {
             arrayOf("xcrun", "simctl", "launch", "--console", "booted", "com.example"),
             arrayOf("sh", "-c", "xcrun simctl shutdown all"),
             arrayOf("xcrun", "simctl", "erase", "all"),
+            arrayOf("xcrun", "simctl", "--set", "folder", "--profiles", "folder", "boot", "booted"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
         assertEquals(
-            "`npm run android --device emulator-5554` can use another device. Name the leased one after `--` with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
+            "`npm run android --device emulator-5554` can use another device. Name the leased one after `--` with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS.",
             check("npm", "run", "android", "--device", "emulator-5554"),
         )
         assertEquals(
-            "`yarn android` can use another device. Name the leased one with `--device {device}`, or with `--udid {device}` for React Native on iOS.",
+            "`yarn android` can use another device. Name the leased one with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS.",
             check("yarn", "android"),
         )
 
@@ -134,7 +135,7 @@ class OtherDevicesTest {
         val other = simulator.copy(id = "ios:B1", nativeId = "B1", name = "iPhone 16")
         fun boot(target: String) = otherDeviceIn(listOf("xcrun", "simctl", "boot", target), simulator, known + other)
 
-        assertEquals("`iPhone 16` is another simulator. Name the leased one with {device}.", boot("iPhone 16"))
+        assertEquals("`iPhone 16` is another simulator. Name the leased one with \"{device}\".", boot("iPhone 16"))
         assertNull(boot(udid))
         assertNull(boot(simulator.name))
         val twin = simulator.copy(id = "ios:B2", nativeId = "B2")

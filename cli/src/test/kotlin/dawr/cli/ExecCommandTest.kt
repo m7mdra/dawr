@@ -113,7 +113,7 @@ class ExecCommandTest {
     fun claim() {
         val run = dawr("claim", "--device", "Pixel", "--idle", "60s")
         lease = run.out.lines().first().removePrefix("lease: ")
-        assertContains(run.out, "use: dawr exec $lease -- <command>    ({device} expands to emulator-5554)\n")
+        assertContains(run.out, "use: dawr exec $lease -- <command>    (\"{device}\" expands to emulator-5554)\n")
         looks = 0
     }
 

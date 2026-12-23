@@ -2,7 +2,6 @@ package dawr.core.discovery
 
 import dawr.core.CannotRunException
 import dawr.core.OutputFiles
-import dawr.core.PosixProcesses
 import dawr.core.ProcessControl
 import dawr.core.ProcessRef
 import dawr.core.mapAtOnce
@@ -13,6 +12,7 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.io.path.Path
 import kotlin.io.path.createTempFile
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
@@ -104,13 +104,14 @@ class SystemCommandRunner(
         }
 }
 
-/** Starts a command that stays when this process and everything in its session are stopped. Returns its pid. */
+/** Starts a command that stays when this process and everything in its session are stopped, without its open files. Returns its pid. */
 internal fun startDetached(command: List<String>, log: Path): Long {
     if (File.separatorChar != '/') {
         return ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start().pid()
     }
     val script = "log=$1; shift; exec \"$@\" > \"\$log\" 2>&1 < /dev/null"
-    return PosixProcesses { true }.start(listOf("/bin/sh", "-c", script, "sh", "$log") + command, System.getenv()).pid
+    val nowhere = Path("/dev/null")
+    return toolControl().start(listOf("/bin/sh", "-c", script, "sh", "$log") + command, System.getenv(), OutputFiles(nowhere, nowhere)).pid
 }
 
 internal fun <T> withTempFile(block: (Path) -> T): T {

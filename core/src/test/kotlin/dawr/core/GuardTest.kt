@@ -58,6 +58,7 @@ class GuardTest {
         "xcrun --sdk iphonesimulator simctl install booted app",
         "simctl erase all",
         "xcrun devicectl device install app --device X app",
+        "xcrun devicectl -t 10 device reboot --device X",
         "xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 17'",
         "xcrun xcodebuild test -destination id=X",
         "flutter run",
@@ -428,6 +429,11 @@ class GuardTest {
         "npm run android:bundle",
         "yarn test android",
         "xcrun simctl list devices booted",
+        "xcrun simctl --profiles folder list",
+        "xcrun devicectl -t 10 list devices",
+        "xcrun devicectl --json-output devices.json list devices",
+        "emulator -version",
+        "emulator -webcam-list",
         "find . -name adb -type f",
         "git ls-files | xargs grep -n adb README.md",
         "flutter run --help",
@@ -493,10 +499,10 @@ class GuardTest {
         assertContains(assertNotNull(denial("xcrun simctl boot X")), "`xcrun simctl boot X`")
         assertEquals(
             "No lease for `npx expo run:ios`. Run `dawr claim --platform ios --purpose \"...\"`, then `dawr exec LEASE -- npx expo run:ios`. " +
-                "Name the device there with `--device {device}`, or with `--udid {device}` for React Native on iOS. Do not work around this.",
+                "Name the device there with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS. Do not work around this.",
             denial("npx expo run:ios"),
         )
-        assertContains(assertNotNull(denial("npx expo start --ios")), "Use `expo run:ios --device {device}`")
+        assertContains(assertNotNull(denial("npx expo start --ios")), "Use `expo run:ios --device \"{device}\"`")
         assertContains(assertNotNull(denial("flutter run")), "dawr claim --purpose")
     }
 }
