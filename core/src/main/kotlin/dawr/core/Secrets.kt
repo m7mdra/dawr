@@ -6,14 +6,7 @@ package dawr.core
  */
 internal fun hideSecrets(line: String) = hidden.fold(line) { text, (secret, shown) -> secret.replace(text, shown) }
 
-/** As a shell would read it. */
-fun shellLine(words: List<String>): String = words.joinToString(" ") { if (plain.matches(it)) it else quoted(it) }
-
-internal fun quoted(word: String) = "'" + word.replace("'", "'\\''") + "'"
-
-private val plain = Regex("[A-Za-z0-9_./:=@%+,{}-]+")
-
-private const val NAME = "(?:passw(?:or)?d|passcode|passphrase|pwd|secret|token|credentials?|(?:api|access|private)[-_]?key|(?<![A-Za-z])pin(?![A-Za-z]))"
+internal const val SECRET_NAME = "(?:passw(?:or)?d|passcode|passphrase|pwd|secret|token|credentials?|(?:api|access|private)[-_]?key|(?<![A-Za-z])pin(?![A-Za-z]))"
 
 /** What is hidden already, a quoted string inside a quoted command, and other quoted strings. */
 private const val QUOTED = """\*{3}(?=[\s"'`,;|&)}]|$)|'\\''[^']*'\\''|\\"[^"]*"|"(?:[^"\\]++|\\.){0,50}+"|'(?:[^']++|'\\''){0,50}+'|["'][^"']*"""
@@ -32,20 +25,20 @@ private val hidden = listOf(
     """(?i)(\bauthorization:\s*)[^"'`\n]+""" to "$1***",
     """(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}""" to "$1***",
     // An argument in quotes, such as '--password=a b'.
-    """(?i)('[\w.-]{0,60}$NAME[\w.-]{0,60}=)$REST'""" to "$1***'",
-    """(?i)('--?[a-z-]{0,20}pass=)$REST'""" to "$1***'",
-    """('[A-Z_]{0,30}PASS=)$REST'""" to "$1***'",
-    """((?:(?<![^\s"'])(?:-u|--user)[ =]'|'--user=)[^\s:"']{1,60}:)$REST'""" to "$1***'",
+    """(?i)('[\w.-]{0,60}$SECRET_NAME[\w.-]{0,60}=)(?!\*{3})$REST'""" to "$1***'",
+    """(?i)('--?[a-z-]{0,20}pass=)(?!\*{3})$REST'""" to "$1***'",
+    """('[A-Z_]{0,30}PASS=)(?!\*{3})$REST'""" to "$1***'",
+    """((?:(?<![^\s"'])(?:-u|--user)[ =]'|'--user=)[^\s:"']{1,60}:)(?!\*{3})$REST'""" to "$1***'",
     """((?<![^\s"'])(?:-u|--user)[ =]"[^\s:"']{1,60}:)[^"]+""" to "$1***",
-    """(?i)($NAME[\w.-]{0,60}(?:=|\\?["']\s*:\s*|:\s+))$VALUE""" to "$1***",
-    """(?i)((?<![^\s"'])--?[\w.-]{0,60}$NAME\s+)(?!-)$VALUE""" to "$1***",
+    """(?i)($SECRET_NAME[\w.-]{0,60}(?:=|\\?["']\s*:\s*|:\s+))$VALUE""" to "$1***",
+    """(?i)((?<![^\s"'])--?[\w.-]{0,60}$SECRET_NAME\s+)(?!-)$VALUE""" to "$1***",
     """(?i)((?<![^\s"'])--?[a-z-]{0,20}pass(?:=|\s+))(?!-)$VALUE""" to "$1***",
     """(\b[A-Z_]{0,30}PASS=)$VALUE""" to "$1***",
-    """((?<![^\s"'])(?:-u|--user)[ =]["']?[^\s:"']{1,60}:)[^\s"']+""" to "$1***",
+    """((?<![^\s"'])(?:-u|--user)[ =]["']?(?!-)[^\s:"']{1,60}:)[^\s"']+""" to "$1***",
     """(\bsshpass\s+-p\s*)$VALUE""" to "$1***",
     """(\blocksettings\s+[a-z-]{1,30}\s+--old\s+)$VALUE""" to "$1***",
     """(\blocksettings\s+set-(?:pin|password|pattern)\s+(?:--old\s+\*{3}\s+)?)(?!-)$VALUE""" to "$1***",
     // The extras of `am`, such as -e password X.
-    """(?i)((?<![^\s"'])(?:-e|--es)\s+[\w.-]{0,60}$NAME[\w.-]{0,60}\s+)$VALUE""" to "$1***",
+    """(?i)((?<![^\s"'])(?:-e|--es)\s+[\w.-]{0,60}$SECRET_NAME[\w.-]{0,60}\s+)$VALUE""" to "$1***",
     """(\b(?:input\s+(?:-d\s+\d+\s+)?(?:[a-z]+\s+)?|ui\s+)text\s+)$TYPED""" to "$1***",
 ).map { (pattern, shown) -> Regex(pattern) to shown }

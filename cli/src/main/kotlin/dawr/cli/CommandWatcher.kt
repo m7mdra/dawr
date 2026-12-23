@@ -10,7 +10,7 @@ import dawr.core.beat
 import dawr.core.endCommand
 import dawr.core.lossOf
 import dawr.core.processControl
-import dawr.core.shellLine
+import dawr.core.shownLine
 import dawr.core.startCommand
 import dawr.core.stopCommand
 import java.sql.SQLException
@@ -27,7 +27,7 @@ internal class CommandWatcher(
     /** Returns the exit code for `dawr exec`. */
     fun run(ledger: Ledger, key: HolderKey, command: List<String>, env: Map<String, String>, max: Duration?): Int =
         StopWithUs { processes.stop(it, STOP_GRACE) }.use { guard ->
-            val running = ledger.startCommand(key, shellLine(command), now()) { guard.start { processes.start(command, env, held = true) } }
+            val running = ledger.startCommand(key, shownLine(command), now()) { guard.start { processes.start(command, env, held = true) } }
             val ledgerErrors = LedgerErrors()
             val end = watch(ledger, running, max, ledgerErrors)
             if (end is End.Exited) waitForLeftovers(running)

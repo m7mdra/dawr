@@ -213,6 +213,18 @@ class ExecCommandTest {
     }
 
     @Test
+    fun `no part of a login is recorded`() {
+        listOf("sam:hunter2", "sam:two hunter2", "sam:it hunter2").forEach { login ->
+            assertEquals(0, exec(*sh("true curl -u '$login' x")).code)
+            assertEquals(0, exec(*sh("true"), "curl", "--user", login).code)
+        }
+
+        val events = dawr("status", "--json").out
+        assertContains(events, "sam:***")
+        assertFalse("hunter2" in events)
+    }
+
+    @Test
     fun `a command that passes the limit is stopped and the lease stays`() {
         val run = exec("--max", "1s", *sh("echo \$\$ > pid; sleep 50"))
 

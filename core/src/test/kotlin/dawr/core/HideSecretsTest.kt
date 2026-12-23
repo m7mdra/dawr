@@ -86,6 +86,58 @@ class HideSecretsTest {
     ).forEach { assertEquals(it, hideSecrets(it)) }
 
     @Test
+    fun `no way to quote a secret keeps a part of it`() {
+        val options = listOf("curl -u sam:", "curl -usam:", "curl --user sam:", "curl --user=sam:", "run --password ", "run --password=", "PASS=", "DB_PASSWORD=", "run --pass ", "run --token=", "keytool -storepass ", "sshpass -p ", "am start --es password ", "input text ")
+        val secrets = listOf("hunter2", "two hunter2", "it's hunter2", "a;hunter2", "a)hunter2", "a\"hunter2")
+        val left = options.flatMap { option -> secrets.flatMap { secret -> spellings(option, secret) } }.filter { "hunter2" in it }
+        assertEquals(emptyList(), left)
+    }
+
+    @Test
+    fun `the rest of a command inside a command stays`() {
+        listOf(
+            "curl -u 'sam:two hunter2' https://a.b && ls 'my files'" to "sh -c 'curl -u sam:*** https://a.b && ls '\\''my files'\\'''",
+            "echo a; PASS=\"two hunter2\" ./suite.sh | tee log" to "sh -c 'echo a; PASS=*** ./suite.sh | tee log'",
+            "input text 'two hunter2' now; ls" to "sh -c 'input text ***; ls'",
+            "locksettings set-pin --old 1234 5678; ls" to "sh -c 'locksettings set-pin --old *** ***; ls'",
+            "am start -n a/.B --es password 'two hunter2' --es user sam" to "sh -c 'am start -n a/.B --es password *** --es user sam'",
+            "sort -u -t: -k1 a | sort -u -t:x" to "sh -c 'sort -u -t: -k1 a | sort -u -t:x'",
+            "docker run -u root image && login --show-password --user sam" to "sh -c 'docker run -u root image && login --show-password --user sam'",
+            "echo 'it is' \"\$HOME/a b\" > out" to "sh -c 'echo '\\''it is'\\'' \"\$HOME/a b\" > out'",
+            "echo 'not closed" to "sh -c 'echo '\\''not closed'",
+        ).forEach { (inside, shown) -> assertEquals(shown, shownLine(listOf("sh", "-c", inside))) }
+    }
+
+    /** The command with its last word quoted in each way, alone as the text of `sh -c`, and one level deeper. */
+    private fun spellings(option: String, secret: String): List<String> {
+        val words = option.split(' ')
+        val word = words.last() + secret
+        val typed = listOf(
+            quoted(word),
+            "\"" + word.replace("\"", "\\\"") + "\"",
+            word.replace(Regex("[ ';)\"]")) { "\\" + it.value },
+            words.last() + quoted(secret),
+            words.last() + "\"" + secret.replace("\"", "\\\"") + "\"",
+        )
+        val before = words.dropLast(1)
+        val inside = typed.map { (before + it + "now").joinToString(" ") }
+        return listOf(shownLine(before + word + "now")) + inside.map { shownLine(listOf("sh", "-c", it)) } +
+            inside.map { shownLine(listOf("sh", "-c", "adb shell ${quoted(it)}")) } +
+            inside.map { shownLine(listOf("sh", "-c", "adb shell \"${it.replace(Regex("[\"\\\\]")) { match -> "\\" + match.value }}\"")) }
+    }
+
+    @Test
+    fun `a long or deeply quoted command takes no time and no stack`() {
+        val parts = listOf("a ", "'a b' ", "\\ ", "\\", "'", "\"", "\"a\\\"", "-u a:b ", "-u a ", "--token ", "PASS=a ", "input text ", "text ", ";", "$(", "locksettings --old ")
+        parts.forEach { part ->
+            assertTimeoutPreemptively(Duration.ofSeconds(5)) { shownLine(listOf("sh", "-c", part.repeat(200_000 / part.length))) }
+            assertTimeoutPreemptively(Duration.ofSeconds(5)) { shownLine(List(20_000) { part }) }
+        }
+        val deep = (1..9).fold("curl -u 'sam:two hunter2'") { inside, _ -> "sh -c " + quoted(inside) }
+        assertEquals(false, "hunter2" in assertTimeoutPreemptively<String>(Duration.ofSeconds(5)) { shownLine(listOf("sh", "-c", deep)) })
+    }
+
+    @Test
     fun `a very long line takes no time and no stack`() {
         val hard = listOf("a", "token", "--a-", "\\\"", "'\\''", "\"password\": \"\\", "input text ", "-e ", "x ", "://a:", "-u a", "-u 'a:", "-u \"a:", "'--user=a:", "'A_PASS=", "'--a-pass=", "'\\''", "A_PASS", "--a-pass ", "\\ ", "token=\\a", "input text \\a ", "locksettings a --old ")
         hard.forEach { part ->
