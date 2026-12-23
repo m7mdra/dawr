@@ -65,6 +65,12 @@ compose.desktop {
 val system: OperatingSystem = OperatingSystem.current()
 val sqliteLibrary = if (system.isMacOsX) "libsqlitejdbc.dylib" else "libsqlitejdbc.so"
 
+val licenses = rootProject.files("LICENSE", "THIRD_PARTY_NOTICES.txt")
+tasks.withType<AbstractJLinkTask>().configureEach {
+    inputs.files(licenses)
+    doLast { licenses.forEach { it.copyTo(destinationDir.get().asFile.resolve("legal/dawr/${it.name}")) } }
+}
+
 if (!system.isWindows) {
     tasks.withType<AbstractJLinkTask>().configureEach {
         val jars = files(cli)

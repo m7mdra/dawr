@@ -63,6 +63,15 @@ class BundledCliTest {
     }
 
     @Test
+    fun `the app holds its license and the notices of the software in it`() {
+        val folder = runtime.resolve("legal/dawr")
+
+        assertContains(folder.resolve("LICENSE").readText(), "Apache License")
+        val notices = folder.resolve("THIRD_PARTY_NOTICES.txt").readText()
+        listOf("Colormath", "SQLite JDBC", "Skia").forEach { assertContains(notices, "\n$it\n") }
+    }
+
+    @Test
     fun `the command works when it is called by a relative path`() {
         val sh = Path("/bin/sh")
         temp.resolve("dawr").createSymbolicLinkPointingTo(temp.toRealPath().relativize(runtime.resolve("cli/bin/dawr").toRealPath()))
