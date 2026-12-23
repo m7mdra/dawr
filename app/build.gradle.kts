@@ -104,5 +104,7 @@ tasks.test {
     val runtime = tasks.withType<AbstractJLinkTask>()
     dependsOn(runtime)
     inputs.files(runtime)
+    // Without this, macOS brings the test process to the front.
+    systemProperty("apple.awt.UIElement", "true")
     doFirst { systemProperty("dawr.runtime", runtime.single().destinationDir.get().asFile.path) }
 }
