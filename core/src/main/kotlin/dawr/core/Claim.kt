@@ -65,6 +65,15 @@ internal class Matches(db: Connection, want: Want, answered: Set<String>) {
     val free = devices.filter { it.id !in leases && usable(it, answered) }.minByOrNull { it.state != DeviceState.ONLINE }
 }
 
+/** The place of a waiting ticket among those that fit a device which it fits too. */
+internal fun position(db: Connection, ticketId: Long): Int {
+    val candidates = candidates(db)
+    fun devices(ticket: Ticket) = fitting(candidates, ticket.wants).map { it.device.id }
+    val queue = waitingTickets(db)
+    val own = devices(queue.first { it.id == ticketId }).toSet()
+    return queue.takeWhile { it.id != ticketId }.count { ticket -> devices(ticket).any { it in own } } + 1
+}
+
 internal fun usable(device: Device, answered: Set<String>) = when (device.state) {
     DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || device.id in answered
     else -> false
