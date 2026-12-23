@@ -12,6 +12,11 @@ import kotlin.io.path.Path
 data class DawrHome(val root: Path) {
     val ledgerFile: Path get() = root.resolve("ledger.db")
 
+    /** Exists while an agent still has to hear a request, so that the guard need not open the ledger to find out. */
+    internal val newsFile: Path get() = root.resolve("news")
+
+    fun hasNews() = Files.exists(newsFile)
+
     fun create(): DawrHome {
         if (Files.isDirectory(root)) return this
         try {

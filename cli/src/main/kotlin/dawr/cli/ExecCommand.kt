@@ -20,6 +20,9 @@ import dawr.core.discovery.ToolFailedException
 import dawr.core.listDevices
 import dawr.core.otherDeviceIn
 import dawr.core.refreshDevices
+import dawr.core.takeRequest
+import dawr.core.takenOver
+import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
 
@@ -39,19 +42,31 @@ internal class ExecCommand(
     override fun help(context: Context) = "Runs a command on the device of a lease. The lease does not expire while it runs."
 
     override fun run() {
-        val code = asHolder {
+        val code = asHolder(key) {
             openLedger().use { ledger ->
                 val device = online(ledger, ledger.held(key, now()).device)
                 val expanded = command.map { it.replace("{device}", device.nativeId) }
                 otherDeviceIn(expanded, device, ledger.listDevices().map { it.device })?.let { throw CliktError(it, statusCode = ExitCode.USAGE.code) }
                 try {
                     watcher.run(ledger, key, expanded, env + variables(device), max?.let(Duration::ofSeconds))
+                        .also { tellHolder(ledger, device, lost = it == ExitCode.LEASE_LOST.code) }
                 } catch (failure: CannotRunException) {
                     throw CliktError(failure.message, statusCode = failure.exitCode)
                 }
             }
         }
         if (code != ExitCode.SUCCESS.code) throw ProgramResult(code)
+    }
+
+    /** An agent that waited for the command could not hear anything until now. */
+    private fun tellHolder(ledger: Ledger, device: Device, lost: Boolean) {
+        val news = try {
+            if (lost) ledger.takenOver(key)?.toText(key) else ledger.takeRequest(key.id, now())?.toText(device.id, "$key")
+        } catch (_: SQLException) {
+            // The command has run, so its exit code counts. The request stays open for the next look.
+            null
+        }
+        news?.let { err("dawr: $it") }
     }
 
     /** The port of an emulator can go to another one, and any device can go offline, so it has to confirm both. */

@@ -3,9 +3,16 @@ package dawr.cli
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
+import dawr.core.AgentRef
+import dawr.core.DawrHome
 import dawr.core.ExitCode
+import dawr.core.HolderKey
+import dawr.core.Ledger
 import dawr.core.denial
+import dawr.core.status
+import dawr.core.takeRequests
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -16,21 +23,55 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.putJsonObject
 import java.io.InputStream
 import java.nio.file.Files
+import java.time.Instant
 import kotlin.io.path.Path
 
-/** Checks the command in the JSON of a Claude Code hook. Returns 0 to let it run and 2 to block it. */
-internal fun guard(input: InputStream, err: (String) -> Unit): Int {
-    val command = try {
-        Json.parseToJsonElement(input.readAllBytes().decodeToString()).jsonObject.getValue("tool_input").jsonObject["command"]
+/**
+ * Checks the command in the JSON of a Claude Code hook. Returns 0 to let it run and 2 to block it. The agent reads what
+ * goes to [out] next to the result of its command: who asks for a device that it holds.
+ */
+internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> Unit, env: Map<String, String>): Int {
+    val (hook, command) = try {
+        val hook = Json.parseToJsonElement(input.readAllBytes().decodeToString()).jsonObject
+        hook to hook.getValue("tool_input").jsonObject["command"].text()
     } catch (_: IllegalArgumentException) {
         return unreadable(err)
     } catch (_: NoSuchElementException) {
         return unreadable(err)
     }
-    val reason = (command as? JsonPrimitive)?.takeIf { it.isString }?.let { denial(it.content) } ?: return ExitCode.SUCCESS.code
-    err(reason)
-    return ExitCode.GUARD_BLOCKED.code
+    if (command == null) return ExitCode.SUCCESS.code
+    denial(command)?.let {
+        err(it)
+        return ExitCode.GUARD_BLOCKED.code
+    }
+    val agent = hook["session_id"].text()?.let { AgentRef(it, hook["agent_id"].text()) }
+    // The guard also works when the ledger does not.
+    val requests = agent?.let { runCatching { requestsFor(it, command, env) }.getOrNull() }
+    if (requests != null) out(contextFor(requests))
+    return ExitCode.SUCCESS.code
 }
+
+private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun requestsFor(agent: AgentRef, command: String, env: Map<String, String>): String? {
+    val home = DawrHome.resolve(env)
+    val keys = HolderKey.findIn(command)
+    if (keys.isEmpty() && !home.hasNews()) return null
+    return Ledger.openExisting(home, LEDGER_PATIENCE_MS)?.use { ledger ->
+        val devices = lazy { ledger.status().leases.associate { it.id to it.deviceId } }
+        ledger.takeRequests(agent, keys, Instant.now().epochSecond).takeIf { it.isNotEmpty() }?.joinToString("\n\n") { request ->
+            val key = keys.firstOrNull { it.id == request.leaseId }
+            request.toText(devices.value[request.leaseId] ?: "the device", key?.toString() ?: "${request.leaseId}-SUFFIX")
+        }
+    }
+}
+
+private fun contextFor(requests: String) = buildJsonObject {
+    putJsonObject("hookSpecificOutput") {
+        put("hookEventName", "PreToolUse")
+        put("additionalContext", requests)
+    }
+}.toString()
 
 /** Claude Code treats this exit code as a failed hook, and `onFailure` says what happens then. */
 private fun unreadable(err: (String) -> Unit): Int {
@@ -65,6 +106,7 @@ internal fun hookConfig(launcher: String): String {
 }
 
 private const val HOOK_TIMEOUT_SECS = 10
+private const val LEDGER_PATIENCE_MS = 500
 
 @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 private val pretty = Json {
@@ -79,11 +121,11 @@ private fun launcher(): String {
     return if (script != null && Files.isExecutable(script)) "$script" else "dawr"
 }
 
-internal class GuardCommand(private val err: (String) -> Unit) : CliktCommand(name = "guard") {
+internal class GuardCommand(private val env: Map<String, String>, private val out: (String) -> Unit, private val err: (String) -> Unit) : CliktCommand(name = "guard") {
     override fun help(context: Context) = "Checks a command for a Claude Code hook. It reads the hook's JSON from stdin."
 
     override fun run() {
-        val code = guard(System.`in`, err)
+        val code = guard(System.`in`, err, out, env)
         if (code != ExitCode.SUCCESS.code) throw ProgramResult(code)
     }
 }

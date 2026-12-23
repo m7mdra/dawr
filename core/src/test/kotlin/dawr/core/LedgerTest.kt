@@ -32,7 +32,7 @@ class LedgerTest {
                 db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name") { it.getString(1) }
             }
         }
-        assertEquals(listOf("devices", "events", "execs", "leases", "tickets"), tables)
+        assertEquals(listOf("devices", "events", "execs", "leases", "requests", "tickets"), tables)
     }
 
     @Test

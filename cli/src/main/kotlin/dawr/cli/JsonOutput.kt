@@ -4,6 +4,7 @@ import dawr.core.ClaimResult
 import dawr.core.Device
 import dawr.core.Lease
 import dawr.core.ListedDevice
+import dawr.core.Request
 import dawr.core.Status
 import dawr.core.Ticket
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -20,6 +21,7 @@ internal fun Status.toJson(): String = json.encodeToString(
         devices = devices.map(::deviceJson),
         leases = leases.map(::leaseJson),
         queue = queue.map { TicketJson(it.id, it.owner, it.ownerKind, it.purpose, Json.parseToJsonElement(it.want), it.priority, it.createdAt) },
+        requests = requests.map(::requestJson),
         events = events.map { EventJson(it.ts, it.type, it.deviceId, it.leaseId, it.ticketId, it.owner, it.detail) },
     ),
 )
@@ -43,6 +45,11 @@ internal fun Ticket.toCancelledJson(): String = json.encodeToString(CancelledJso
 internal fun Lease.toJson(): String = json.encodeToString(leaseJson(this))
 
 internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released", ending))
+
+/** Null when nobody asks. */
+internal fun Request?.toJson(): String = json.encodeToString(HolderRequestJson(this?.let(::requestJson)))
+
+private fun requestJson(request: Request) = with(request) { RequestJson(leaseId, ticketId, owner, reason, askedAt, seen, declined) }
 
 private fun deviceJson(device: Device) = with(device) { DeviceJson(id, kind.id, nativeId, name, os, state.id) }
 
@@ -79,6 +86,7 @@ private data class StatusJson(
     val devices: List<DeviceJson>,
     val leases: List<LeaseJson>,
     val queue: List<TicketJson>,
+    val requests: List<RequestJson>,
     val events: List<EventJson>,
 )
 
@@ -117,6 +125,20 @@ private data class TicketJson(
     val want: JsonElement,
     val priority: Int,
     val createdAt: Long,
+)
+
+@Serializable
+private data class HolderRequestJson(val request: RequestJson?)
+
+@Serializable
+private data class RequestJson(
+    val leaseId: Long,
+    val ticketId: Long,
+    val owner: String,
+    val reason: String,
+    val askedAt: Long,
+    val seen: Boolean,
+    val declined: String?,
 )
 
 @Serializable

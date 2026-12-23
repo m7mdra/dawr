@@ -70,6 +70,15 @@ private fun Ledger.ending(leaseId: Long, now: Long, end: (Connection, Lease) -> 
     finish(leaseId, now)
 }
 
+/** Says no to whoever asks for the device of a person. */
+fun Ledger.declineAsPerson(leaseId: Long, message: String, now: Long): Request = write { db ->
+    try {
+        decline(db, lease(db, leaseId), message, now)
+    } catch (nobody: NoRequestException) {
+        refuse(checkNotNull(nobody.message))
+    }
+}
+
 /** Hides a free device from every claim. */
 fun Ledger.takeOutOfService(deviceId: String, now: Long) {
     reap(now)
@@ -112,7 +121,7 @@ private fun enqueuePerson(db: Connection, deviceId: String, person: String, purp
     return ticket
 }
 
-private fun ticketOfPerson(db: Connection, deviceId: String) =
+internal fun ticketOfPerson(db: Connection, deviceId: String) =
     waitingTickets(db).firstOrNull { it.ownerKind == "human" && it.wants.device == deviceId }
 
 private fun device(db: Connection, id: String) = devices(db).firstOrNull { it.id == id } ?: refuse("There is no device $id.")

@@ -47,7 +47,7 @@ internal class BootCommand(
     override fun help(context: Context) = "Starts the emulator or simulator of a lease and waits until it can be used."
 
     override fun run() {
-        val device = asHolder {
+        val device = asHolder(key) {
             openLedger().use { ledger ->
                 val device = ledger.held(key, now()).device
                 if (!device.kind.canBoot) throw UsageError("${device.id} is not an emulator or a simulator, so Dawr cannot start it.")

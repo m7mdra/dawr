@@ -34,6 +34,11 @@ internal class StatusText(private val clock: Clock) {
                 status.queue.map { listOf(it.id, it.owner, it.want, duration(now - it.createdAt)) },
             ),
             section(
+                "Requests",
+                listOf("LEASE", "FROM", "REASON", "WAITING", "SEEN"),
+                status.requests.map { listOf(it.leaseId, it.owner, it.reason, duration(now - it.askedAt), if (it.seen) "yes" else "no") },
+            ),
+            section(
                 "Events",
                 listOf("TIME", "TYPE", "DEVICE", "LEASE", "TICKET", "OWNER", "DETAIL"),
                 status.events.map {

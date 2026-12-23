@@ -1,13 +1,18 @@
 package dawr.cli
 
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 class GuardCommandTest {
+    @TempDir
+    lateinit var home: Path
+
     private fun guard(input: String): Pair<Int, String> {
         val err = StringBuilder()
-        return guard(input.byteInputStream()) { err.appendLine(it) } to err.toString()
+        return guard(input.byteInputStream(), { err.appendLine(it) }, { err.appendLine(it) }, mapOf("DAWR_HOME" to "$home")) to err.toString()
     }
 
     private fun hook(tool: String, command: String) =

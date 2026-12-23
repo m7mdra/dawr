@@ -6,7 +6,7 @@ class LedgerTooNewException(found: Int, supported: Int) :
     Exception("The ledger has schema version $found, but this dawr supports up to $supported. Update dawr.")
 
 internal object Migrations {
-    private val files = listOf("1.sql")
+    private val files = listOf("1.sql", "2.sql")
 
     /** Runs inside a write transaction, so parallel first opens apply each step once. */
     fun apply(db: Connection) {

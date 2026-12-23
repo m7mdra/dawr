@@ -10,6 +10,8 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.validate
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.int
+import dawr.core.AmbiguousAskException
+import dawr.core.Ask
 import dawr.core.ClaimRequest
 import dawr.core.ClaimResult
 import dawr.core.Device
@@ -18,8 +20,10 @@ import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.ExitCode
 import dawr.core.GRACE_SECS
+import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.ListedDevice
+import dawr.core.NotTakenOverException
 import dawr.core.Turn
 import dawr.core.Want
 import dawr.core.WantedKind
@@ -54,6 +58,10 @@ internal class ClaimCommand(
     private val boundPid by bindPidOption()
     private val wait by option("--wait", help = "When every match is held, join the queue and wait for a device").flag()
     private val queue by option("--queue", help = "When every match is held, join the queue and print a ticket for `dawr wait`").flag()
+    private val ask by option("--ask", metavar = "REASON", help = "With --wait or --queue: ask the holder for the device. The holder may say no")
+        .validate { text -> textProblem(text)?.let { fail(it) } }
+    private val back by option("--back", metavar = "LEASE", help = "With --ask: the lease that a person took over. The request goes before those of other agents")
+        .convert { HolderKey.parse(it) ?: fail("a lease id looks like 7-k3f9x2mq") }
     private val json by option("--json", help = "Print JSON").flag()
 
     override fun help(context: Context) = "Takes a free device. Give it back with `dawr release`."
@@ -62,10 +70,12 @@ internal class ClaimCommand(
         val request = ClaimRequest(Want(platform, kind, device, minOs), ownerLabel(), purpose, idle ?: defaultIdle(), boundPid)
         if (wait && queue) throw UsageError("Use --wait or --queue, not both.")
         if (queue && boundPid != null) throw UsageError("A ticket has no lease yet. Give --bind-pid to `dawr wait`.")
+        if (ask != null && !wait && !queue) throw UsageError("Use --ask with --wait or --queue.")
+        if (back != null && ask == null) throw UsageError("Use --back with --ask.")
         val result = openLedger().use { ledger ->
             val refresh = ledger.refreshDevices(providers, clock)
             refresh.warnings.forEach { err("dawr: $it") }
-            val result = ledger.claim(request, refresh.answered, now(), queue = wait || queue)
+            val result = claim(ledger, request, refresh.answered)
             if (wait && result is ClaimResult.Queued) waitFor(ledger, result) else result
         }
         when (result) {
@@ -73,6 +83,18 @@ internal class ClaimCommand(
             is ClaimResult.Queued -> out(if (json) result.toJson() else queued(result))
             is ClaimResult.Busy -> throw CliktError(busy(result.held), statusCode = ExitCode.BUSY.code)
             is ClaimResult.NoMatch -> throw CliktError(noMatch(result.unusable), statusCode = ExitCode.NO_MATCH.code)
+        }
+    }
+
+    private fun claim(ledger: Ledger, request: ClaimRequest, answered: Set<String>): ClaimResult = asHolder {
+        try {
+            val result = ledger.claim(request, answered, now(), queue = wait || queue, ask = ask?.let { Ask(oneLine(it), back) })
+            (result as? ClaimResult.Queued)?.notAsked?.let { err("dawr: the holder was not asked: $it") }
+            result
+        } catch (ambiguous: AmbiguousAskException) {
+            throw UsageError(ambiguous.message)
+        } catch (other: NotTakenOverException) {
+            throw UsageError(other.message)
         }
     }
 
@@ -102,6 +124,7 @@ internal class ClaimCommand(
         lines("busy: no free device matches.", held.map { it.device.id to heldBy(it) }),
         "queue: run `dawr claim --wait`, or `dawr claim --queue` and then",
         "       `dawr wait --ticket N` as a background command",
+        "ask: run `dawr claim --device ID --wait --ask \"REASON\"` to ask the holder for its device",
     ).joinToString("\n")
 
     private fun heldBy(held: ListedDevice): String {

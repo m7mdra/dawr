@@ -94,6 +94,9 @@ class CliTest {
             Queue
               none
 
+            Requests
+              none
+
             Events
               none
 
@@ -120,6 +123,9 @@ class CliTest {
               ID  OWNER     WANTS                   WAITING
               14  api-fuzz  {"platform":"android"}  4m
 
+            Requests
+              none
+
             Events
               TIME                 TYPE     DEVICE               LEASE  TICKET  OWNER        DETAIL
               1970-01-01 02:34:40  granted  android:avd:Pixel_7  7      -       login-tests  -
@@ -131,7 +137,7 @@ class CliTest {
 
     @Test
     fun `status as JSON on an empty home has empty lists`() {
-        assertEquals(Run(0, """{"devices":[],"leases":[],"queue":[],"events":[]}""" + "\n", ""), dawr("status", "--json"))
+        assertEquals(Run(0, """{"devices":[],"leases":[],"queue":[],"requests":[],"events":[]}""" + "\n", ""), dawr("status", "--json"))
     }
 
     @Test
@@ -184,7 +190,7 @@ class CliTest {
         val run = dawr("status")
 
         assertEquals(1, run.code)
-        assertEquals("dawr: The ledger has schema version 999, but this dawr supports up to 1. Update dawr.\n", run.err)
+        assertEquals("dawr: The ledger has schema version 999, but this dawr supports up to 2. Update dawr.\n", run.err)
     }
 
     @Test
@@ -309,6 +315,7 @@ class CliTest {
             device: android:avd:Pixel_7 (emulator-5554, Android 14)
             idle timeout: 30m
             use: dawr exec $key -- <command>    ("{device}" expands to emulator-5554)
+            requests: dawr requests $key --wait    (as a background command, to hear when somebody else needs the device)
             release: dawr release $key
 
         """.trimIndent()
@@ -349,6 +356,7 @@ class CliTest {
               android:avd:Pixel_7  held by login-tests for 12m, idle expiry in 18m
             queue: run `dawr claim --wait`, or `dawr claim --queue` and then
                    `dawr wait --ticket N` as a background command
+            ask: run `dawr claim --device ID --wait --ask "REASON"` to ask the holder for its device
 
         """.trimIndent()
         assertEquals(Run(3, "", expected), dawr("claim"))
@@ -534,6 +542,7 @@ class CliTest {
             device: android:avd:Pixel_7 (emulator-5554, Android 14)
             idle timeout: 30m
             use: dawr exec $key -- <command>    ("{device}" expands to emulator-5554)
+            requests: dawr requests $key --wait    (as a background command, to hear when somebody else needs the device)
             release: dawr release $key
 
         """.trimIndent()

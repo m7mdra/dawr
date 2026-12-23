@@ -2,7 +2,8 @@ package dawr.core
 
 import java.sql.Connection
 
-class UnknownLeaseException(message: String) : Exception(message)
+/** [takenOver] is set for the holder of a lease that a person took over. */
+class UnknownLeaseException(message: String, val takenOver: TakenOver? = null) : Exception(message)
 
 /** Resets the idle timer. */
 fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, lease ->
@@ -11,8 +12,16 @@ fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, le
 }
 
 /** The result is still ending when a command runs. */
-fun Ledger.release(key: HolderKey, now: Long): Lease {
-    val lease = asHolder(key, now) { db, lease -> lease.also { end(db, it, "released", now) } }
+fun Ledger.release(key: HolderKey, now: Long): Lease = release(key, "released", now, mayBeEnding = false)
+
+/** Like [release], but a running command is stopped. This also hurries a release that waits for it. */
+fun Ledger.releaseNow(key: HolderKey, now: Long): Lease = release(key, "released_now", now, mayBeEnding = true)
+
+private fun Ledger.release(key: HolderKey, reason: String, now: Long, mayBeEnding: Boolean): Lease {
+    val lease = asHolder(key, now, mayBeEnding) { db, lease ->
+        // When a person stops the command, their reason stays, because the agent has to read it.
+        lease.also { if (!it.ending || mayFinish(db, it.id)) end(db, it, reason, now) }
+    }
     finish(lease.id, now)
     return lease.copy(ending = read(::activeLeases).any { it.id == lease.id })
 }
@@ -42,15 +51,15 @@ internal fun finishEnding(db: Connection, leaseId: Long, now: Long) {
 internal fun ending(reason: String, message: String?) = listOfNotNull(reason, message).joinToString(", ")
 
 /** Runs [block] on the active lease that [key] opens. An ending lease is not active for its holder. */
-internal fun <T> Ledger.asHolder(key: HolderKey, now: Long, block: (Connection, Lease) -> T): T {
+internal fun <T> Ledger.asHolder(key: HolderKey, now: Long, mayBeEnding: Boolean = false, block: (Connection, Lease) -> T): T {
     reap(now)
     return write { db ->
         val (hash, reason) = db.query("SELECT token_hash, end_reason, end_message FROM leases WHERE id = ?", key.id) {
             it.getString("token_hash") to it.getString("end_reason")?.let { reason -> ending(reason, it.getString("end_message")) }
         }.firstOrNull() ?: throw UnknownLeaseException("There is no lease ${key.id}.")
         key.check("lease", hash)
-        val lease = activeLeases(db).firstOrNull { it.id == key.id } ?: throw UnknownLeaseException("Lease ${key.id} has ended: $reason.")
-        if (lease.ending) throw UnknownLeaseException("Lease ${key.id} is ending: $reason.")
+        val lease = activeLeases(db).firstOrNull { it.id == key.id } ?: throw UnknownLeaseException("Lease ${key.id} has ended: $reason.", takenOver(db, key.id))
+        if (lease.ending && !mayBeEnding) throw UnknownLeaseException("Lease ${key.id} is ending: $reason.")
         block(db, lease)
     }
 }

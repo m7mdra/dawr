@@ -62,8 +62,9 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
     }
 
     LaunchedEffect(desk) { desk.run { open && !window.isMinimized } }
-    LaunchedEffect(desk) { tray.announce(desk.grants) }
+    LaunchedEffect(desk) { tray.announce(desk.news) }
     LaunchedEffect(Unit) { onDockClick(::show) }
+    fun perform(action: Action) = scope.launch(Dispatchers.IO) { desk.perform(action) }
 
     if (isTraySupported) {
         val waiting = state.board?.queue.orEmpty().size
@@ -72,6 +73,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
             Item("Quit", onClick = ::exitApplication)
         }
     }
+    RequestWindow(state.board) { perform(it) }
     Window({ if (isTraySupported) open = false else exitApplication() }, window, visible = open, title = "Dawr") {
         LaunchedEffect(Unit) { this@Window.window.minimumSize = Dimension(640, 560) }
         LaunchedEffect(shown) { if (shown > 0) this@Window.window.toFront() }
@@ -79,7 +81,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
         LaunchedEffect(desk) { for (refusal in desk.refusals) messages.showSnackbar(refusal) }
         DeskTheme {
             Box(Modifier.fillMaxSize()) {
-                DeskScreen(state, { action -> scope.launch(Dispatchers.IO) { desk.perform(action) } }) {
+                DeskScreen(state, { perform(it) }) {
                     OptionsMenu(loginItem, commandLink, ::copyToClipboard) { scope.launch { messages.showSnackbar(it) } }
                 }
                 Messages(messages, Modifier.align(Alignment.BottomCenter))

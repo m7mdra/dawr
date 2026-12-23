@@ -79,6 +79,10 @@ fun Ledger.endCommand(command: RunningCommand, result: String, now: Long, stoppe
     finish(command.leaseId, now)
 }
 
+/** True while the reason of an ending lease lets its command finish. */
+internal fun mayFinish(db: Connection, leaseId: Long) =
+    db.query("SELECT end_reason FROM leases WHERE id = ?", leaseId) { it.getString("end_reason") }.single() in FINISH_FIRST
+
 /** With these reasons a running command may finish. */
 private val FINISH_FIRST = setOf("released", "owner_dead")
 

@@ -1,5 +1,6 @@
 package dawr.app
 
+import dawr.core.Ask
 import dawr.core.ClaimRequest
 import dawr.core.ClaimResult
 import dawr.core.DawrHome
@@ -17,6 +18,7 @@ import dawr.core.Want
 import dawr.core.claim
 import dawr.core.endCommand
 import dawr.core.startCommand
+import dawr.core.status
 import dawr.core.reap
 import dawr.core.release
 import kotlinx.coroutines.channels.Channel
@@ -235,16 +237,54 @@ class DeskTest {
         desk.look()
         val key = hold()
         desk.perform(Action.Queue("android:one"))
-        assertEquals(emptyList(), desk.grants.all())
+        assertEquals(emptyList(), desk.news.all())
         ledger { it.release(key, now) }
 
         desk.look()
 
-        assertEquals(listOf("one"), desk.grants.all().map { it.name })
+        assertEquals(listOf("one is yours"), desk.news.all().map { it.title })
         desk.refresh()
         desk.perform(Action.Release(2))
         desk.perform(Action.Claim("android:one", null))
-        assertEquals(emptyList(), desk.grants.all())
+        assertEquals(emptyList(), desk.news.all())
+    }
+
+    private fun ask(reason: String) =
+        ledger { it.claim(ClaimRequest(Want(device = "android:one"), "asker", null, 60), setOf("android:one"), now, queue = true, ask = Ask(reason)) }
+
+    @Test
+    fun `a person hears once who asks for their device, and answers`() {
+        val desk = desk()
+        desk.look()
+        desk.perform(Action.Claim("android:one", null))
+        ask("one short test")
+
+        desk.refresh()
+
+        assertEquals(listOf(News("asker asks for one", "one short test")), desk.news.all())
+        assertEquals(listOf(true), ledger { it.status() }.requests.map { it.seen })
+        assertEquals("one short test", desk.state.value.board?.cards?.single()?.request?.reason)
+        desk.refresh()
+        assertEquals(emptyList(), desk.news.all())
+
+        desk.perform(Action.Decline(1, "ten more minutes"))
+        assertEquals(null, desk.state.value.board?.cards?.single()?.request)
+        assertEquals("declined" to "ten more minutes", desk.state.value.board?.events?.first()?.let { it.type to it.detail })
+        assertEquals("Sam", desk.lease()?.owner)
+        assertEquals(emptyList(), desk.refusals.all())
+    }
+
+    @Test
+    fun `a request to an agent stays unseen in the app`() {
+        val desk = desk()
+        desk.look()
+        hold()
+        ask("one short test")
+
+        desk.refresh()
+
+        assertEquals(emptyList(), desk.news.all())
+        assertEquals(listOf(false), ledger { it.status() }.requests.map { it.seen })
     }
 
     @Test

@@ -6,16 +6,17 @@ import java.sql.Connection
 data class Board(val cards: List<Card>, val queue: List<Ticket>, val events: List<Event>)
 
 /** A device with the last command on its lease. [runningSince] is the start of the oldest command that still runs. */
-data class Card(val device: Device, val lease: Lease?, val lastCommand: String?, val runningSince: Long?)
+data class Card(val device: Device, val lease: Lease?, val lastCommand: String?, val runningSince: Long?, val request: Request? = null)
 
 fun Ledger.board(eventLimit: Int = 200): Board = read { db ->
     val leases = activeLeases(db).associateBy { it.deviceId }
     val running = db.query("SELECT lease_id, min(started_at) AS since FROM execs WHERE ended_at IS NULL GROUP BY lease_id") {
         it.getLong("lease_id") to it.getLong("since")
     }.toMap()
+    val requests = openRequests(db).associateBy { it.leaseId }
     val cards = devices(db).map { device ->
         val lease = leases[device.id]
-        Card(device, lease, lease?.let { lastCommand(db, it) }, lease?.let { running[it.id] })
+        Card(device, lease, lease?.let { lastCommand(db, it) }, lease?.let { running[it.id] }, lease?.let { requests[it.id] })
     }
     Board(cards, waitingTickets(db), lastEvents(db, eventLimit))
 }

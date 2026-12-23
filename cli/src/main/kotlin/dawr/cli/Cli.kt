@@ -36,8 +36,10 @@ class Cli(
             ExecCommand(::openLedger, providers, CommandWatcher(clock, err, timing.pause), env, clock, err),
             RenewCommand(::openLedger, clock, out),
             ReleaseCommand(::openLedger, clock, out),
+            RequestsCommand(::openLedger, clock, timing.pause, out),
+            DeclineCommand(::openLedger, clock, out),
             AddCommand(::openLedger, clock, out),
-            GuardCommand(err),
+            GuardCommand(env, out, err),
             HookConfigCommand(out),
         )
         return try {

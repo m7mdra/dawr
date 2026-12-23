@@ -4,6 +4,7 @@ import org.sqlite.SQLiteConfig
 import org.sqlite.SQLiteErrorCode
 import org.sqlite.SQLiteException
 import java.io.IOException
+import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -38,11 +39,7 @@ class Ledger private constructor(
         private const val WAL_RETRY_MS = 5L
 
         fun open(home: DawrHome, providers: List<DeviceProvider> = emptyList()): Ledger {
-            val config = SQLiteConfig().apply {
-                busyTimeout = BUSY_TIMEOUT_MS
-                enforceForeignKeys(true)
-            }
-            val connection = connect(home.create(), config)
+            val connection = connect(home.create(), config(BUSY_TIMEOUT_MS))
             try {
                 turnOnWal(connection)
                 val ledger = Ledger(home, providers, connection)
@@ -52,6 +49,25 @@ class Ledger private constructor(
                 connection.close()
                 throw failure
             }
+        }
+
+        /** Null when there is no ledger of this version. Waits for another writer for [patienceMs] at most. */
+        fun openExisting(home: DawrHome, patienceMs: Int): Ledger? {
+            if (!Files.exists(home.ledgerFile)) return null
+            val connection = connect(home, config(patienceMs))
+            try {
+                if (Migrations.isCurrent(connection)) return Ledger(home, emptyList(), connection)
+            } catch (failure: Throwable) {
+                connection.close()
+                throw failure
+            }
+            connection.close()
+            return null
+        }
+
+        private fun config(patienceMs: Int) = SQLiteConfig().apply {
+            busyTimeout = patienceMs
+            enforceForeignKeys(true)
         }
 
         private fun connect(home: DawrHome, config: SQLiteConfig): Connection =

@@ -45,14 +45,16 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 | Command | What it does |
 | --- | --- |
 | `dawr list` | Finds the devices, then lists them with their state and holder |
-| `dawr status` | Shows devices, leases, the queue and the last events from the ledger |
+| `dawr status` | Shows devices, leases, the queue, open requests and the last events from the ledger |
 | `dawr claim` | Takes a free device and prints its lease |
 | `dawr wait --ticket TICKET` | Waits until a queue ticket has a device, then prints the lease |
 | `dawr cancel TICKET` | Leaves the queue |
 | `dawr boot LEASE` | Starts the leased emulator or simulator and waits until it can be used |
 | `dawr exec LEASE -- COMMAND` | Runs a command on the leased device |
 | `dawr renew LEASE` | Resets the idle timer |
-| `dawr release LEASE` | Ends the lease and frees the device |
+| `dawr release LEASE` | Ends the lease and frees the device. `--now` stops a running command |
+| `dawr requests LEASE` | Shows who asks for the device of the lease, and why |
+| `dawr decline LEASE "MESSAGE"` | Says no to that request |
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
 | `dawr hook-config` | Prints the Claude Code settings that install the guard |
 | `dawr guard` | Checks one command for that hook |
@@ -111,8 +113,6 @@ It reads only the command line, so it does not see what a script does. The comma
 
 Dawr stops a command together with everything it started: it asks first and kills after 5 seconds. Services that detach themselves, such as the adb server and the Gradle daemon, keep running. Processes that a finished command left behind get 2 seconds. If something does not stop, the device stays held until it does.
 
-On an Android device, a test goes on without the command that started it. When Dawr stops a command, it also ends what `adb shell` has started on the device since then, and it stops the app that an instrumentation test runs in. What a finished command left on the device stays for the holder and ends with the lease. Apps and their data stay as they are. If the device does not answer, its lease ends anyway, and `dawr status` shows `not_cleared` with the reason.
-
 With a terminal as input, a command shares the session of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
 
 A tool that opens a new terminal for its command, such as `script`, also gives it a new session. Dawr stops the tool, and the command under it gets a SIGHUP, which it can ignore.
@@ -148,6 +148,27 @@ dawr wait --ticket 4-k3f9x2mq --timeout 50s
 
 A free device goes to the first ticket that it fits, before any new claim. Dawr hands it out only after it answered. A running `wait` checks that itself, so the queue moves without a background service.
 
+## Asking the holder
+
+An agent that needs a device which somebody else holds can ask for it, with a reason:
+
+```sh
+dawr claim --device "Pixel 8" --wait --ask "one login test, about 2 minutes"
+```
+
+The holder decides. `dawr release` is a yes and needs no message. The device then goes to the first in the queue, so an agent that has waited longer gets it before the one who asked. `dawr decline LEASE "MESSAGE"` is a no, and the one who asked reads the message. Without an answer nothing changes: the holder keeps the device, and the one who asked keeps its place in the queue.
+
+The holder sees a request in four places:
+
+- after its next `dawr exec`
+- in `dawr requests LEASE`
+- in `dawr requests LEASE --wait`, which ends when somebody asks. An agent runs it in the background to hear of a request between its commands
+- in Claude Code with the guard installed, next to the result of its next shell command
+
+Dawr cannot interrupt an agent, so a request can stay unread for a while. `dawr status` shows whether the holder has seen it. When several agents share one Claude Code session, the request goes only to the one that has used the key of the lease.
+
+After a person took over a device, `dawr exec` prints how the agent can ask for it back. That request uses `--back` with the old lease, and goes before those of other agents. The person gets a small window in the center of the screen, above all others, with the reason and the buttons to answer, and a notification.
+
 ## Setting up agents
 
 ### Rule
@@ -164,6 +185,9 @@ tasks directly.
 2. Run every device command as: dawr exec <lease> -- <cmd>
    Run long commands, such as test suites, in the background.
 3. dawr release <lease> as soon as you are done, including after failures.
+4. If somebody asks for your device, answer: dawr release <lease>, or
+   dawr decline <lease> "<why, or when it is free>"
+   To ask for a device that is held: dawr claim ... --queue --ask "<reason>"
 If a command is denied, you do not hold a lease. Claim one. Do not work around it.
 ```
 
@@ -192,10 +216,13 @@ These actions exist only in the app. An agent has no command for them.
 | Claim | Gives a free device to you, for a fixed time or until you release it |
 | Queue | Puts you in the queue for a device. You get a notification when it is yours |
 | Release | Ends a lease and lets a running command finish |
+| Give it back, Decline | Answers an agent that asks for your device. It reads the message of a decline |
 | Revoke | Ends a lease and stops its running command. The agent sees your reason |
 | Take over | Does the same and gives the device to you, before anyone who waits |
 | Out of service, Restore | Hides a free device from claims, and brings it back |
 | Front, Cancel | Moves a ticket to the front of the queue, or removes it |
+
+macOS asks only once whether Dawr may show notifications, at its first start. If you missed that, turn them on in System Settings, under Notifications. The window that shows a request opens in any case.
 
 A command that runs longer than 2 hours is marked on its card. An installed app can open at login, under Options.
 
