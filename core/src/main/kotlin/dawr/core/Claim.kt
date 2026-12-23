@@ -77,6 +77,18 @@ internal fun position(db: Connection, ticketId: Long): Int {
     return queue.takeWhile { it.id != ticketId }.count { ticket -> devices(ticket).any { it in own } } + 1
 }
 
+/** The free devices that a waiting [ticket] could use instead of the one that it names, the most similar ones first. */
+fun Ledger.freeInstead(ticket: HolderKey): List<Device> = read { db ->
+    val want = waitingTickets(db).firstOrNull { it.id == ticket.id }?.wants ?: return@read emptyList()
+    val candidates = candidates(db)
+    val named = fitting(candidates, want).map { it.device.kind }
+    val held = activeLeases(db).map { it.deviceId }.toSet()
+    fitting(candidates, want.copy(device = null)).map { it.device }
+        .filter { device -> device.id !in held && named.any { it.platform == device.kind.platform } }
+        .filter { it.state == DeviceState.ONLINE || it.state == DeviceState.SHUTDOWN }
+        .sortedWith(compareBy({ it.kind !in named }, { it.state != DeviceState.ONLINE }))
+}
+
 internal fun usable(device: Device, answered: Set<String>) = when (device.state) {
     DeviceState.ONLINE, DeviceState.SHUTDOWN -> device.kind.addedByHand || device.id in answered
     else -> false

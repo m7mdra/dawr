@@ -8,6 +8,7 @@ import dawr.core.Ledger
 import dawr.core.LookBlockedException
 import dawr.core.Turn
 import dawr.core.checkIn
+import dawr.core.freeInstead
 import dawr.core.grantQueue
 import dawr.core.refreshDevices
 import dawr.core.stopWaiting
@@ -52,7 +53,7 @@ internal class Waiter(
             if (no != null && !knownNo) {
                 // The device can still have come at the last moment.
                 return ledger.stopWaiting(ticket, now(), boundPid) as? Turn.Granted
-                    ?: throw CliktError(afterNo(no, ticket), statusCode = ExitCode.WAIT_TIMED_OUT.code)
+                    ?: throw CliktError(afterNo(no, ticket, ledger.freeInstead(ticket)), statusCode = ExitCode.WAIT_TIMED_OUT.code)
             }
             turn.request?.answer()?.takeIf { it != answer }?.let {
                 answer = it
