@@ -8,6 +8,8 @@ import dawr.core.Discovery
 import dawr.core.FoundDevice
 import dawr.core.mapAtOnce
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 
 /** Android phones and emulators, running or not. */
 class AdbProvider(
@@ -45,6 +47,14 @@ class AdbProvider(
         val line = AdbLine.parse(adb("devices", "-l")).filter { it.state == DeviceState.ONLINE }
             .mapAtOnce { line -> line.takeIf { avdName(it)?.let(::avdId) == device.id } }.firstNotNullOfOrNull { it } ?: return false
         return attempt { adb("-s", line.serial, "shell", "getprop sys.boot_completed") }?.trim() == "1"
+    }
+
+    override fun clear(device: Device, since: Instant): List<String> {
+        if (!isAtItsAddress(device)) throw ToolFailedException("it does not answer")
+        val running = AndroidProcesses.parse(adb("-s", device.nativeId, "shell", AndroidProcesses.QUESTION))
+        val left = running.startedWithin(Duration.between(since, Instant.now())) ?: return emptyList()
+        adb("-s", device.nativeId, "shell", left.command)
+        return left.names
     }
 
     private class Problems {

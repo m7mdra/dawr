@@ -59,6 +59,10 @@ internal class RenewCommand(openLedger: () -> Ledger, clock: Clock, out: (String
 internal class ReleaseCommand(openLedger: () -> Ledger, clock: Clock, out: (String) -> Unit) : LeaseCommand("release", openLedger, clock, out) {
     override fun help(context: Context) = "Ends a lease and frees its device. A running command may finish first."
     override fun change(ledger: Ledger, key: HolderKey, now: Long) = ledger.release(key, now)
-    override fun text(lease: Lease) = "Released lease ${lease.id}. ${lease.deviceId} is free" + if (lease.ending) " when the running command has finished." else "."
+    override fun text(lease: Lease) = "Released lease ${lease.id}. ${lease.deviceId} is free" + when {
+        !lease.ending -> "."
+        lease.running -> " when the running command has finished."
+        else -> " when it is clear."
+    }
     override fun json(lease: Lease) = lease.toReleasedJson()
 }

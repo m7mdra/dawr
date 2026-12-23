@@ -40,7 +40,7 @@ fun Card.timeText(now: Long): String {
     val rest = when {
         lease.ofPerson -> lease.expiresAt?.let { "${duration(it - now)} left" } ?: "until released"
         !lease.confirmed -> "not collected yet"
-        lease.ending -> "free when its command ends"
+        lease.ending -> if (runningSince != null) "free when its command ends" else "free when the device is clear"
         else -> runningSince?.let { "running ${duration(now - it)}" }
             ?: lease.idleSecs?.let { "idle ${duration(now - lease.lastActivity)}, ends in ${duration(lease.lastActivity + it - now)}" }
     }

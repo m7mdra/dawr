@@ -8,8 +8,12 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
 
-/** The SQLite file that holds devices, leases, tickets and events. */
-class Ledger private constructor(internal val home: DawrHome, private val connection: Connection) : AutoCloseable {
+/** The SQLite file that holds devices, leases, tickets and events. The [providers] clear a device before its lease ends. */
+class Ledger private constructor(
+    internal val home: DawrHome,
+    internal val providers: List<DeviceProvider>,
+    private val connection: Connection,
+) : AutoCloseable {
 
     /** Runs [block] in a `BEGIN IMMEDIATE` transaction and rolls back if it throws. */
     internal fun <T> write(block: (Connection) -> T): T = transaction("BEGIN IMMEDIATE", block)
@@ -33,7 +37,7 @@ class Ledger private constructor(internal val home: DawrHome, private val connec
         private const val BUSY_TIMEOUT_MS = 5_000
         private const val WAL_RETRY_MS = 5L
 
-        fun open(home: DawrHome): Ledger {
+        fun open(home: DawrHome, providers: List<DeviceProvider> = emptyList()): Ledger {
             val config = SQLiteConfig().apply {
                 busyTimeout = BUSY_TIMEOUT_MS
                 enforceForeignKeys(true)
@@ -41,7 +45,7 @@ class Ledger private constructor(internal val home: DawrHome, private val connec
             val connection = connect(home.create(), config)
             try {
                 turnOnWal(connection)
-                val ledger = Ledger(home, connection)
+                val ledger = Ledger(home, providers, connection)
                 if (!Migrations.isCurrent(connection)) ledger.write(Migrations::apply)
                 return ledger
             } catch (failure: Throwable) {

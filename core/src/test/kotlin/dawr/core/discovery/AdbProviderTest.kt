@@ -10,6 +10,7 @@ import dawr.core.DeviceState.SHUTDOWN
 import dawr.core.DeviceState.UNAUTHORIZED
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.Path
@@ -342,5 +343,70 @@ class AdbProviderTest {
         val avd = Device("android:avd:Pixel_7", ANDROID_EMU, "Pixel_7", "Pixel_7", null, SHUTDOWN)
 
         assertEquals(true, AdbProvider(Path("/sdk/adb"), null, FakeTools(names + list + booted)).isReady(avd))
+    }
+
+    private val phone = Device("android:PHONE0001", ANDROID_REAL, "PHONE0001", "SM-G991B", "Android 14", ONLINE)
+    private val look = "adb -s PHONE0001 shell echo $$; ps -A -o PID,PPID,USER,ETIME,NAME; dumpsys activity processes | grep -A 20 'Instrumentation #'; true"
+
+    private fun processes(vararg lines: String) = "700\n  PID  PPID USER             ELAPSED NAME\n" + lines.joinToString("") { "$it\r\n" }
+
+    private fun test(app: String, vararg pids: Int) = "    Instrumentation #0: ActiveInstrumentation{9e410e2 {$app.test/t.Run} 1 procs}\n" +
+        "      mClass=ComponentInfo{$app.test/t.Run} mFinished=false\n      mRunningProcesses:\n" +
+        pids.withIndex().joinToString("") { (index, pid) -> "        #$index: ProcessRecord{ebebf6c $pid:$app/u0a216}\n" } +
+        "      mTargetProcesses=[$app]\n      mTargetInfo=ApplicationInfo{792f730 $app}\n"
+
+    /** Clears after a command that started 100 seconds ago. Returns what was ended, and the command that did it. */
+    private fun clear(running: String): Pair<List<String>, String?> {
+        val tools = FakeTools(
+            mapOf(properties("PHONE0001") to { values("SM-G991B", 14, 34, "PHONE0001") }, look to { running }) +
+                listOf("kill -9 610 611; true", "am force-stop app.one; true", "kill -9 610; am force-stop app.one; true").associate { "adb -s PHONE0001 shell $it" to { "" } },
+        )
+        val ended = AdbProvider(Path("/sdk/adb"), null, tools).clear(phone, Instant.now().minusSeconds(100))
+        return ended to tools.calls.last().takeIf { it != look }?.removePrefix("adb -s PHONE0001 shell ")
+    }
+
+    @Test
+    fun `what the shell started after the command ends, and nothing else`() {
+        val running = processes(
+            "  500     1 shell        17:34:22 adbd",
+            "  520     1 u0_a163         00:05 com.example.app",
+            "  530   300 shell           00:05 com.android.shell",
+            "  600   500 shell      1-00:00:20 app_process",
+            "  601   500 shell           02:10 sh",
+            "  610   500 shell           01:35 app_process",
+            "  611   610 shell           00:04 com.android.commands.monkey",
+            "  700   500 shell           00:00 sh",
+            "  701   700 shell           00:00 ps",
+        )
+
+        assertEquals(listOf("app_process", "com.android.commands.monkey") to "kill -9 610 611; true", clear(running))
+    }
+
+    @Test
+    fun `a test goes on without its shell, so its app is stopped`() {
+        val started = arrayOf("  800   300 u0_a216         00:30 app.one", "  801   300 u0_a216         00:29 app.one:remote")
+
+        assertEquals(listOf("app.one") to "am force-stop app.one; true", clear(processes(*started) + test("app.one", 800, 801)))
+        assertEquals(
+            listOf("app_process", "app.one") to "kill -9 610; am force-stop app.one; true",
+            clear(processes("  610   500 shell           00:31 app_process", *started) + test("app.one", 800, 801)),
+        )
+    }
+
+    @Test
+    fun `a test from before the command goes on, and an idle device is left alone`() {
+        val older = processes("  800   300 u0_a216         09:30 app.one") + test("app.one", 800)
+
+        assertEquals(emptyList<String>() to null, clear(older))
+        assertEquals(emptyList<String>() to null, clear(processes()))
+    }
+
+    @Test
+    fun `a device that does not say what runs is not taken for a clean one`() {
+        val refused = assertFailsWith<ToolFailedException> { clear("700\nps: unknown option\n") }
+        assertEquals("it does not list its processes", refused.message)
+
+        val gone = AdbProvider(Path("/sdk/adb"), null, tools())
+        assertEquals("it does not answer", assertFailsWith<ToolFailedException> { gone.clear(phone, Instant.now()) }.message)
     }
 }

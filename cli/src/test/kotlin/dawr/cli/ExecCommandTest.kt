@@ -61,7 +61,10 @@ class ExecCommandTest {
         override fun isAvailable() = true
         override fun discover() = Discovery(found.filter { it.kind in kinds }, problems, unanswered).also { looks++ }
         override fun isAtItsAddress(device: Device) = found.any { it.id == device.id && it.nativeId == device.nativeId && it.state == DeviceState.ONLINE }
+        override fun clear(device: Device, since: Instant) = listOf("monkey").also { cleared += "${device.id} since ${since.epochSecond}" }
     }
+
+    @Volatile private var cleared = emptyList<String>()
 
     private val simctl = object : DeviceProvider {
         override val name = "simctl"
@@ -233,6 +236,20 @@ class ExecCommandTest {
         assertEquals(Run(6, "", "dawr: stopped the command, because lease 1 was lost: revoked, I need the phone\n"), run.result())
         assertFalse(runs(pid))
         assertEquals(null, leaseState())
+    }
+
+    @Test
+    fun `only a command that was stopped takes what it left on the device with it`() {
+        exec(*sh("exit 3"))
+        assertEquals(emptyList(), cleared)
+
+        now += 5
+        exec("--max", "1s", *sh("sleep 50"))
+        assertEquals(listOf("android:avd:Pixel_7 since 10005"), cleared)
+
+        dawr("release", lease)
+        assertEquals("android:avd:Pixel_7 since 10000", cleared.last())
+        assertContains(dawr("status").out, Regex("cleared .* monkey\n"))
     }
 
     @Test

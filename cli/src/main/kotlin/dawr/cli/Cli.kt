@@ -54,7 +54,7 @@ class Cli(
     }
 
     /** Unused leases and tickets end first, so no command shows or uses one. */
-    private fun openLedger() = Ledger.open(DawrHome.resolve(env)).also { it.reap(clock.instant().epochSecond) }
+    private fun openLedger() = Ledger.open(DawrHome.resolve(env), providers).also { it.reap(clock.instant().epochSecond) }
 
     private fun exitCode(stop: CliktError) = when {
         stop is UsageError || stop is PrintHelpMessage && stop.error -> ExitCode.USAGE.code

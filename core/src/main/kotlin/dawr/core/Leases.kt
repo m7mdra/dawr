@@ -11,17 +11,23 @@ fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, le
 }
 
 /** The result is still ending when a command runs. */
-fun Ledger.release(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, lease -> end(db, lease, "released", now) }
+fun Ledger.release(key: HolderKey, now: Long): Lease {
+    val lease = asHolder(key, now) { db, lease -> lease.also { end(db, it, "released", now) } }
+    finish(lease.id, now)
+    return lease.copy(ending = read(::activeLeases).any { it.id == lease.id })
+}
 
-/** While a command runs, the lease only becomes an ending one and keeps its device. */
-internal fun end(db: Connection, lease: Lease, reason: String, now: Long, message: String? = null): Lease {
+/**
+ * The lease becomes an ending one. It keeps its device while a command runs, and until [finish] has cleared the device of
+ * what earlier commands left there.
+ */
+internal fun end(db: Connection, lease: Lease, reason: String, now: Long, message: String? = null) {
     db.execute("UPDATE leases SET ending_at = ?, end_reason = ?, end_message = ? WHERE id = ?", now, reason, message, lease.id)
     if (lease.running) {
         db.record(Event(now, "ending", lease.deviceId, lease.id, owner = lease.owner, detail = ending(reason, message)))
-    } else {
+    } else if (!hasRunCommands(db, lease.id)) {
         finishEnding(db, lease.id, now)
     }
-    return lease.copy(ending = lease.running)
 }
 
 /** Ends an ending lease when its last command is gone. */

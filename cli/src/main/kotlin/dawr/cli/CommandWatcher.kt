@@ -32,10 +32,11 @@ internal class CommandWatcher(
             if (end is End.Exited) waitForLeftovers(running)
             // If the ledger fails, the next command that opens it does this.
             ledgerErrors.tolerate {
-                if (ledger.stopCommand(running, processes)) {
-                    ledger.endCommand(running, end.result, now())
-                } else {
-                    err("dawr: a part of the command does not stop. Its device stays held until it does.")
+                when {
+                    !ledger.stopCommand(running, processes) -> err("dawr: a part of the command does not stop. Its device stays held until it does.")
+                    // A signal leaves no time to clear the device. The next `dawr` command does that and notes the end.
+                    guard.isStopping -> {}
+                    else -> ledger.endCommand(running, end.result, now(), stopped = end !is End.Exited)
                 }
                 guard.finished()
             }

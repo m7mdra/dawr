@@ -2,6 +2,7 @@ package dawr.core
 
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 
 /** Finds the devices of some [kinds]. A provider that cannot run on this machine is skipped. */
 interface DeviceProvider {
@@ -19,6 +20,12 @@ interface DeviceProvider {
      * to [log]. Returns the pid of the process that is the device, or null when there is none.
      */
     fun boot(device: Device, log: Path): Long? = throw UnsupportedOperationException("$name cannot start a device.")
+
+    /**
+     * Ends what runs on the device itself since [since], and returns the names of it. The apps on it stay installed.
+     * Throws a [ToolFailedException][dawr.core.discovery.ToolFailedException] when the device does not answer.
+     */
+    fun clear(device: Device, since: Instant): List<String> = emptyList()
 
     /** True when a device that was started can be used. */
     fun isReady(device: Device): Boolean = true
