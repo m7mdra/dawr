@@ -48,8 +48,7 @@ fun Ledger.queueAsPerson(deviceId: String, person: String, purpose: String?, ans
 /** A running command may finish. The device is free after that. */
 fun Ledger.releaseAsPerson(leaseId: Long, now: Long): Lease {
     reap(now)
-    return write { db ->
-        val lease = lease(db, leaseId)
+    return ending(leaseId, now) { db, lease ->
         if (lease.ending) refuse("Lease $leaseId is already ending.")
         end(db, lease, "released", now, BY_PERSON.takeUnless { lease.ofPerson })
     }
@@ -58,20 +57,22 @@ fun Ledger.releaseAsPerson(leaseId: Long, now: Long): Lease {
 /** A running command stops, and `dawr exec` shows [message]. The device stays held until then. */
 fun Ledger.revoke(leaseId: Long, message: String?, now: Long): Lease {
     reap(now)
-    return write { db -> end(db, lease(db, leaseId), "revoked", now, message) }
+    return ending(leaseId, now) { db, lease -> end(db, lease, "revoked", now, message) }
 }
 
 /** Revokes a lease and gives its device to a [person] before anyone who waits, as soon as a running command has stopped. */
 fun Ledger.takeOver(leaseId: Long, person: String, message: String?, answered: Set<String>, now: Long) {
     reap(now)
-    write { db ->
-        val lease = lease(db, leaseId)
+    ending(leaseId, now) { db, lease ->
         end(db, lease, "taken_over", now, message)
         val ticket = ticketOfPerson(db, lease.deviceId) ?: enqueuePerson(db, lease.deviceId, person, null, now)
         putInFront(db, ticket.id)
         grantQueue(db, answered, now)
     }
 }
+
+private fun <T> Ledger.ending(leaseId: Long, now: Long, end: (Connection, Lease) -> T): T =
+    clearBefore(now, { listOfNotNull(leftoversOf(it, leaseId)) }) { write { db -> end(db, lease(db, leaseId)) } }
 
 /** Hides a free device from every claim. */
 fun Ledger.takeOutOfService(deviceId: String, now: Long) {

@@ -3,6 +3,7 @@ package dawr.app
 import dawr.core.ClaimRequest
 import dawr.core.ClaimResult
 import dawr.core.DawrHome
+import dawr.core.Device
 import dawr.core.DeviceKind
 import dawr.core.DeviceProvider
 import dawr.core.DeviceState
@@ -11,8 +12,11 @@ import dawr.core.FoundDevice
 import dawr.core.HolderKey
 import dawr.core.Lease
 import dawr.core.Ledger
+import dawr.core.ProcessRef
 import dawr.core.Want
 import dawr.core.claim
+import dawr.core.endCommand
+import dawr.core.startCommand
 import dawr.core.reap
 import dawr.core.release
 import kotlinx.coroutines.channels.Channel
@@ -70,6 +74,22 @@ class DeskTest {
         ledger { it.claim(ClaimRequest(Want(), owner, null, idle), setOf("android:one"), now, queue) }
 
     private fun hold(owner: String = "agent"): HolderKey = assertIs<ClaimResult.Granted>(agent(owner)).key
+
+    @Test
+    fun `a device is cleared before a person gets it`() {
+        var cleared = 0
+        val phones = object : DeviceProvider by Phones("one") {
+            override fun clear(device: Device, since: Instant) = listOf("monkey").also { cleared++ }
+        }
+        val desk = desk(phones)
+        desk.look()
+        val key = hold()
+        ledger { it.endCommand(it.startCommand(key, "test", now) { ProcessRef(999_999, System.currentTimeMillis()) }, "exit 0", now) }
+
+        desk.perform(Action.TakeOver(key.id, null))
+
+        assertEquals(1, cleared)
+    }
 
     private fun Desk.lease(): Lease? = assertNotNull(state.value.board).cards.single().lease
 

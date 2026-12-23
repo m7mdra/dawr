@@ -11,10 +11,16 @@ fun Ledger.reap(now: Long) {
     if (abandoned.isEmpty() && read { unusedLeases(it, now).isEmpty() && abandonedTickets(it, now).isEmpty() }) return
     // Stopping takes seconds, so it comes before the transaction.
     val stopped = abandoned.mapNotNull { command -> stopAbandoned(command)?.let { command to it } }
-    write { db ->
-        stopped.forEach { (command, result) -> if (markEnded(db, command, result, now)) finishEnding(db, command.leaseId, now) }
-        unusedLeases(db, now).forEach { (lease, reason) -> end(db, lease, reason, now) }
-        abandonedTickets(db, now).forEach { cancel(db, it, "no `dawr wait` ran for ${GRACE_SECS}s", now) }
+    stopped.forEach { (command, result) ->
+        clearBefore(now, { listOfNotNull(leftoversOf(it, command, stopped = !command.isBoot)) }) {
+            write { db -> if (markEnded(db, command, result, now)) finishEnding(db, command.leaseId, now) }
+        }
+    }
+    clearBefore(now, { db -> unusedLeases(db, now).mapNotNull { (lease, _) -> leftoversOf(db, lease.id) } }) {
+        write { db ->
+            unusedLeases(db, now).forEach { (lease, reason) -> end(db, lease, reason, now) }
+            abandonedTickets(db, now).forEach { cancel(db, it, "no `dawr wait` ran for ${GRACE_SECS}s", now) }
+        }
     }
 }
 

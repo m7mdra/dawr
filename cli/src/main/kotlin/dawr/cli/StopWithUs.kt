@@ -11,6 +11,8 @@ internal class StopWithUs(private val stopCommand: (ProcessRef) -> Unit) : AutoC
     private val done = CountDownLatch(1)
     private val hook = Thread(::stop)
 
+    val isStopping @Synchronized get() = stopping
+
     init {
         Runtime.getRuntime().addShutdownHook(hook)
     }

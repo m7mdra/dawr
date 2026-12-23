@@ -6,15 +6,9 @@ import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
 import java.nio.channels.FileChannel
-import java.nio.channels.FileLock
-import java.nio.file.StandardOpenOption.CREATE
-import java.nio.file.StandardOpenOption.READ
-import java.nio.file.StandardOpenOption.WRITE
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.ReentrantLock
 
 /**
  * A look for devices: when it started, the ids of the devices that [answered], one line per problem, and the names of
@@ -37,7 +31,7 @@ fun Ledger.refreshDevices(
     onLook: () -> Unit = {},
 ): Refresh {
     val asked = clock.instant()
-    return RefreshLock.hold(home, patience) { file ->
+    return refreshLock.hold(home, patience, blocked = { throw LookBlockedException(patience) }) { file ->
         val last = read(file)
         if (last != null && last.startedAt > asked && last.startedAt <= clock.instant() && last.hadEverySource(providers)) {
             last
@@ -49,33 +43,7 @@ fun Ledger.refreshDevices(
     }
 }
 
-private object RefreshLock {
-    // A file lock holds other processes back, but not other threads of this one.
-    private val threads = ReentrantLock()
-
-    fun <T> hold(home: DawrHome, patience: Duration, block: (FileChannel) -> T): T {
-        val deadline = System.nanoTime() + patience.toNanos()
-        if (!threads.tryLock(patience.toNanos(), TimeUnit.NANOSECONDS)) throw LookBlockedException(patience)
-        try {
-            return FileChannel.open(home.root.resolve("refresh.lock"), CREATE, READ, WRITE).use { file ->
-                val lock = lock(file, deadline) ?: throw LookBlockedException(patience)
-                lock.use { block(file) }
-            }
-        } finally {
-            threads.unlock()
-        }
-    }
-
-    private fun lock(file: FileChannel, deadline: Long): FileLock? {
-        while (true) {
-            file.tryLock()?.let { return it }
-            if (System.nanoTime() > deadline) return null
-            Thread.sleep(RETRY_MS)
-        }
-    }
-
-    private const val RETRY_MS = 20L
-}
+private val refreshLock = HomeLock("refresh.lock")
 
 /** Another process can have a different PATH, and so lack a tool that this one has. */
 private fun Refresh.hadEverySource(providers: List<DeviceProvider>) =

@@ -165,7 +165,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     }
 
     /** One connection serves one thread, so each use opens its own. */
-    private fun <T> withLedger(block: (Ledger) -> T): T = Ledger.open(home).use(block)
+    private fun <T> withLedger(block: (Ledger) -> T): T = Ledger.open(home, providers).use(block)
 
     private fun leases(board: Board) = board.cards.mapNotNull { it.lease?.id }
 

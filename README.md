@@ -93,6 +93,8 @@ It reads only the command line, so it does not see what a script does. The comma
 
 Dawr stops a command together with everything it started: it asks first and kills after 5 seconds. Services that detach themselves, such as the adb server and the Gradle daemon, keep running. Processes that a finished command left behind get 2 seconds. If something does not stop, the device stays held until it does.
 
+On an Android device, a test goes on without the command that started it. When Dawr stops a command, it also ends what `adb shell` has started on the device since then, and it stops the app that an instrumentation test runs in. What a finished command left on the device stays for the holder and ends with the lease. Apps and their data stay as they are. If the device does not answer, its lease ends anyway, and `dawr status` shows `not_cleared` with the reason.
+
 With a terminal as input, a command shares the session of the terminal. Dawr then looks once a second for what the command started, so it can miss a process that was left behind sooner than that.
 
 A tool that opens a new terminal for its command, such as `script`, also gives it a new session. Dawr stops the tool, and the command under it gets a SIGHUP, which it can ignore.

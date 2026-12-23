@@ -11,7 +11,10 @@ fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, le
 }
 
 /** The result is still ending when a command runs. */
-fun Ledger.release(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, lease -> end(db, lease, "released", now) }
+fun Ledger.release(key: HolderKey, now: Long): Lease {
+    asHolder(key, now) { _, _ -> } // Nobody else gets as far as clearing the device.
+    return clearBefore(now, { listOfNotNull(leftoversOf(it, key.id)) }) { asHolder(key, now) { db, lease -> end(db, lease, "released", now) } }
+}
 
 /** While a command runs, the lease only becomes an ending one and keeps its device. */
 internal fun end(db: Connection, lease: Lease, reason: String, now: Long, message: String? = null): Lease {
