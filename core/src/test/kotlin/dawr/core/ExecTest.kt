@@ -389,5 +389,8 @@ class ExecTest {
         val line = ledger.events()[1]
         assertTrue(line.startsWith("exec: sh -c 'dawr renew ${key.id}-***' xxx"), line)
         assertTrue(line.length < 600)
+
+        ledger.finish(ledger.run(key, now = 102, line = "suite.sh --log=report_${key}_1.txt"), now = 103)
+        assertEquals("exec: suite.sh --log=report_${key.id}-***_1.txt", ledger.events()[3])
     }
 }

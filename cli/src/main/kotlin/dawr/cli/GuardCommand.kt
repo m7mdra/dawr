@@ -55,7 +55,7 @@ internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> U
 
 /** Its first sentence names the command. The folder tells which project the agent works in. */
 private fun record(message: String, agent: AgentRef?, folder: String?, env: Map<String, String>) {
-    val place = folder?.let { Path(it).fileName }?.let { ", in $it" }.orEmpty()
+    val place = folder?.let { Path(it).fileName?.toString() }?.ifEmpty { null }?.let { ", in $it" }.orEmpty()
     Ledger.openExisting(DawrHome.resolve(env), LEDGER_PATIENCE_MS)?.use { it.recordBlocked(agent, message.substringBefore(". ") + place, Instant.now().epochSecond) }
 }
 
