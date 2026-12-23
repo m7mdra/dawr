@@ -99,10 +99,13 @@ fun Ledger.restore(deviceId: String, now: Long) = write { db ->
 
 fun Ledger.cancelAsPerson(ticketId: Long, now: Long) = write { db -> cancel(db, waitingTicket(db, ticketId), BY_PERSON, now) }
 
+/** The event that tells which tickets a person moved. */
+internal const val MOVED_TO_FRONT = "moved_to_front"
+
 fun Ledger.moveToFront(ticketId: Long, now: Long) = write { db ->
     val ticket = waitingTicket(db, ticketId)
     putInFront(db, ticketId)
-    db.record(Event(now, "moved_to_front", ticketId = ticketId, owner = ticket.owner))
+    db.record(Event(now, MOVED_TO_FRONT, ticketId = ticketId, owner = ticket.owner))
 }
 
 private fun putInFront(db: Connection, ticketId: Long) =

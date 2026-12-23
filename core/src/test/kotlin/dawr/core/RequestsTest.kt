@@ -151,6 +151,34 @@ class RequestsTest {
     }
 
     @Test
+    fun `a yes does not go before an agent that a person moved to the front`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.claim("patient")
+        ledger.ask("asker")
+        val moved = assertIs<ClaimResult.Queued>(ledger.claim("moved")).ticket
+        ledger.takeRequest(key.id, now = 105)
+        ledger.moveToFront(moved.id, now = 106)
+
+        ledger.release(key, now = 107)
+
+        assertEquals(listOf("moved", "asker", "patient"), ledger.order())
+    }
+
+    @Test
+    fun `after a yes the one who asked keeps the place that a person gave it`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.claim("patient")
+        val asker = ledger.ask("asker").ticket
+        val moved = assertIs<ClaimResult.Queued>(ledger.claim("moved")).ticket
+        ledger.takeRequest(key.id, now = 105)
+        listOf(asker, moved).forEach { ledger.moveToFront(it.id, now = 106) }
+
+        ledger.release(key, now = 107)
+
+        assertEquals(listOf("moved", "asker", "patient"), ledger.order())
+    }
+
+    @Test
     fun `the yes of a person counts too`() = withLedger { ledger ->
         ledger.claimAsPerson("android:P", "Sam", null, null, both, now = 100)
         ledger.claim("patient")

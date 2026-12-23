@@ -160,7 +160,7 @@ An agent that needs a device which somebody else holds can ask for it, with a re
 dawr claim --device "Pixel 8" --wait --ask "one login test, about 2 minutes"
 ```
 
-The holder decides. `dawr release` is a yes and needs no message. The device then goes to the one who asked, before agents that have waited longer. Only a person who waits comes first. A holder that has not seen the request when it releases the device has not answered, so the order of the queue stays. `dawr decline LEASE "MESSAGE"` is a no. It ends the wait of the one who asked with exit 5, and prints the message. The ticket keeps its place for 2 minutes, so the agent can wait on with `dawr wait`, or leave with `dawr cancel` and take another device. Without an answer nothing changes: the holder keeps the device, and the one who asked keeps its place in the queue.
+The holder decides. `dawr release` is a yes and needs no message. The device then goes to the one who asked, before agents that have waited longer. Only people who wait come first, and agents that a person moved to the front in the app. A holder that has not seen the request when it releases the device has not answered, so the order of the queue stays. `dawr decline LEASE "MESSAGE"` is a no. It ends the wait of the one who asked with exit 5, and prints the message. The ticket keeps its place for 2 minutes, so the agent can wait on with `dawr wait`, or leave with `dawr cancel` and take another device. Without an answer nothing changes: the holder keeps the device, and the one who asked keeps its place in the queue.
 
 After a no, the holder is not asked again as long as the lease lasts. `dawr claim --wait --ask` then ends at once.
 
@@ -173,7 +173,7 @@ The holder sees a request in four places:
 
 Dawr cannot interrupt an agent, so a request can stay unread for a while. `dawr status` shows whether the holder has seen it. When several agents share one Claude Code session, the request goes only to the one that has used the key of the lease.
 
-After a person took over a device, `dawr exec` prints how the agent can ask for it back. That request uses `--back` with the old lease, and goes before those of other agents. The person gets a small window in the center of the screen, above all others, with the reason and the buttons to answer, and a notification. Closing that window is a no.
+After a person took over a device, `dawr exec` prints how the agent can ask for it back. That request uses `--back` with the old lease, and goes before those of other agents, except for an agent that a person moved to the front. The person gets a small window in the center of the screen, above all others, with the reason and the buttons to answer, and a notification. Closing that window is a no.
 
 ## Setting up agents
 
