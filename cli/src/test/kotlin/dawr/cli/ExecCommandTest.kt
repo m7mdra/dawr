@@ -108,7 +108,11 @@ class ExecCommandTest {
         error("no $name")
     }
 
-    private fun runs(pid: String) = ProcessHandle.of(pid.toLong()).map { it.isAlive }.orElse(false)
+    /** Java also counts a process that has ended and waits for its parent to notice. */
+    private fun runs(pid: String): Boolean {
+        val state = ProcessBuilder("ps", "-o", "stat=", "-p", pid).start().inputReader().readText().trim()
+        return state.isNotEmpty() && !state.startsWith("Z")
+    }
 
     private fun leaseState() = Regex("Leases\n.*\n(.*)").find(dawr("status").out)?.groupValues?.get(1)?.trim()?.ifEmpty { null }?.split(Regex(" {2,}"))?.last()
 
