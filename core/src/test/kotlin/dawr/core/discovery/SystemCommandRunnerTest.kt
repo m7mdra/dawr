@@ -4,10 +4,12 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import java.nio.file.Files
 import java.time.Duration
+import kotlin.concurrent.thread
 import kotlin.io.path.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -60,6 +62,25 @@ class SystemCommandRunnerTest {
 
         Thread.sleep(200)
         assertTrue(!caller.isAlive && !runs())
+    }
+
+    @Test
+    fun `after a stop no tool is left, none starts and nobody goes on`() {
+        val marker = "7${System.nanoTime() % 100_000_000}"
+        val tools = RunningTools()
+        val runner = SystemCommandRunner(tools = tools)
+        fun caller(seconds: String) = thread(isDaemon = true) { runCatching { runner.run(listOf("/bin/sh", "-c", "sleep $seconds; true")) } }
+        fun runs(seconds: String) = ProcessHandle.allProcesses().anyMatch { "sleep $seconds" in it.info().commandLine().orElse("") }
+        val callers = List(3) { caller("$marker.$it") }
+        while (!(0..2).all { runs("$marker.$it") }) Thread.sleep(20)
+
+        tools.stop()
+        val late = caller("$marker.9")
+
+        Thread.sleep(500)
+        assertFalse(runs(marker))
+        assertTrue((callers + late).all { it.isAlive })
+        (callers + late).forEach { it.interrupt() }
     }
 
     @Test

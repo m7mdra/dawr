@@ -18,32 +18,60 @@ fun interface CommandRunner {
     fun run(command: List<String>): String
 }
 
-class SystemCommandRunner(private val timeout: Duration = Duration.ofSeconds(20)) : CommandRunner {
+/** The tools that run now. They stop when this process is asked to stop. */
+class RunningTools {
+    private val running = mutableSetOf<Process>()
+    private var stopping = false
+
+    fun start(begin: () -> Process): Process = unlessStopping { begin().also(running::add) }
+
+    fun ended(tool: Process) = unlessStopping { running -= tool }
+
+    @Synchronized
+    fun stop() {
+        stopping = true
+        running.forEach(::kill)
+    }
+
+    /** Never returns after a stop: a claim must not go on with what the other tools have found. */
+    private fun <T> unlessStopping(block: () -> T): T {
+        synchronized(this) { if (!stopping) return block() }
+        while (true) Thread.sleep(Long.MAX_VALUE)
+    }
+
+    companion object {
+        val ofThisProcess by lazy { RunningTools().also { Runtime.getRuntime().addShutdownHook(Thread(it::stop)) } }
+    }
+}
+
+private fun kill(tool: Process) {
+    tool.descendants().forEach { it.destroyForcibly() }
+    tool.destroyForcibly()
+}
+
+class SystemCommandRunner(
+    private val timeout: Duration = Duration.ofSeconds(20),
+    private val tools: RunningTools = RunningTools.ofThisProcess,
+) : CommandRunner {
     override fun run(command: List<String>): String = withTempFile { output ->
         withTempFile { errors ->
-            val process = start(command, output, errors)
-            process.outputStream.close()
+            val process = tools.start { start(command, output, errors) }
             val finished = try {
-                process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                process.outputStream.close()
+                process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS).also { if (!it) kill(process) }
             } catch (stopped: InterruptedException) {
                 kill(process)
                 throw stopped
+            } finally {
+                tools.ended(process)
             }
-            if (!finished) {
-                kill(process)
-                throw ToolFailedException("no answer in ${timeout.toSeconds()} seconds")
-            }
+            if (!finished) throw ToolFailedException("no answer in ${timeout.toSeconds()} seconds")
             if (process.exitValue() != 0) {
                 val reason = (errors.readText().lines() + output.readText().lines()).firstOrNull { it.isNotBlank() }
                 throw ToolFailedException("exit code ${process.exitValue()}" + reason?.let { ": ${it.trim()}" }.orEmpty(), process.exitValue())
             }
             output.readText()
         }
-    }
-
-    private fun kill(process: Process) {
-        process.descendants().forEach { it.destroyForcibly() }
-        process.destroyForcibly()
     }
 
     // Files, not pipes: a server that the tool leaves behind, such as adb's, keeps its pipes open.
