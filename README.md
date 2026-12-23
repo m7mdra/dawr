@@ -160,7 +160,7 @@ An agent that needs a device which somebody else holds can ask for it, with a re
 dawr claim --device "Pixel 8" --wait --ask "one login test, about 2 minutes"
 ```
 
-The holder decides. `dawr release` is a yes and needs no message. The device then goes to the first in the queue, so an agent that has waited longer gets it before the one who asked. `dawr decline LEASE "MESSAGE"` is a no, and the one who asked reads the message. Without an answer nothing changes: the holder keeps the device, and the one who asked keeps its place in the queue.
+The holder decides. `dawr release` is a yes and needs no message. The device then goes to the first in the queue, so an agent that has waited longer gets it before the one who asked. `dawr decline LEASE "MESSAGE"` is a no. It ends the wait of the one who asked with exit 5, and prints the message. The ticket keeps its place for 2 minutes, so the agent can wait on with `dawr wait`, or leave with `dawr cancel` and take another device. Without an answer nothing changes: the holder keeps the device, and the one who asked keeps its place in the queue.
 
 The holder sees a request in four places:
 

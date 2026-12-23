@@ -121,7 +121,7 @@ class RequestCommandsTest {
     }
 
     @Test
-    fun `the one who asks learns that the request was seen and reads the decline`() {
+    fun `a no ends the wait, and the one who asked can wait on or leave`() {
         val lease = hold()
         val err = StringBuffer()
         val asker = CompletableFuture.supplyAsync { claim("asker", "Pixel_7", "--wait", "--ask", "one short test", err = err) }
@@ -130,10 +130,38 @@ class RequestCommandsTest {
 
         dawr("decline", lease, "two more minutes")
 
-        until("declined") { "dawr: holder declined: two more minutes\n" in "$err" }
-        assertFalse(asker.isDone)
+        assertEquals(5, asker.result().code)
+        val ticket = checkNotNull(Regex("waiting with ticket (\\S+)").find(err)).groupValues[1]
+        assertContains(
+            "$err",
+            """
+            holder declined: two more minutes
+            Ticket 1 keeps its place for 2m.
+              keep waiting: dawr wait --ticket $ticket
+              another device: dawr cancel $ticket, then pick one from `dawr list`
+            """.trimIndent(),
+        )
+
+        val again = StringBuffer()
+        val patient = CompletableFuture.supplyAsync { dawr("wait", "--ticket", ticket, err = again) }
+        until("the answer again") { "dawr: holder declined: two more minutes\n" in "$again" }
+        assertFalse(patient.isDone)
         dawr("release", lease)
-        assertEquals(0, asker.result().code)
+        assertEquals(0, patient.result().code)
+    }
+
+    @Test
+    fun `a no ends a wait for a ticket too`() {
+        val lease = hold()
+        val ticket = ask()
+        val waiting = CompletableFuture.supplyAsync { dawr("wait", "--ticket", ticket) }
+        until("the wait") { sql("SELECT count(*) FROM tickets WHERE waiter_pid IS NOT NULL") == listOf("1") }
+
+        dawr("decline", lease, "two more minutes")
+
+        val ended = waiting.result()
+        assertEquals(5, ended.code)
+        assertContains(ended.err, "keep waiting: dawr wait --ticket $ticket")
     }
 
     private fun claim(owner: String, device: String, vararg more: String, err: StringBuffer) = dawr("claim", "--device", device, "--owner", owner, *more, err = err)
