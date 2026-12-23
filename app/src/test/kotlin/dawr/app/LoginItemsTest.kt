@@ -33,10 +33,18 @@ class LoginItemsTest {
 
     @Test
     fun `each system gets its own file`() {
-        check("Mac OS X", "/Apps & more/Dawr.app/Contents/MacOS/Dawr", "Library/LaunchAgents/io.github.m7mdra.dawr.plist", "<string>/Apps &amp; more/Dawr.app/Contents/MacOS/Dawr</string>")
+        check("Mac OS X", "/Apps & more/Dawr.app/Contents/MacOS/Dawr", "Library/LaunchAgents/io.github.m7mdra.dawr.plist", "<string>/Apps &amp; more/Dawr.app</string>")
         check("Linux", "/opt/100%/da\$wr/bin/Dawr", ".config/autostart/io.github.m7mdra.dawr.desktop", "Exec=\"/opt/100%%/da\\\\\$wr/bin/Dawr\" --background\n")
         check("Linux", "/opt/Dawr", "xdg/autostart/io.github.m7mdra.dawr.desktop", "Exec=\"/opt/Dawr\" --background\n", mapOf("XDG_CONFIG_HOME" to "${home.resolve("xdg")}"))
         check("Windows 11", "C:\\Dawr\\Dawr.exe", "roaming/Microsoft/Windows/Start Menu/Programs/Startup/Dawr.cmd", "@chcp 65001 >nul\r\n@start \"\" \"C:\\Dawr\\Dawr.exe\" --background\r\n", mapOf("APPDATA" to "${home.resolve("roaming")}"))
+    }
+
+    @Test
+    fun `macOS starts the app behind the one in front`() {
+        assertNotNull(loginItem("/Applications/Dawr.app/Contents/MacOS/Dawr", "Mac OS X", emptyMap(), home)).setEnabled(true)
+
+        val words = Regex("<string>(.*)</string>").findAll(home.resolve("Library/LaunchAgents/io.github.m7mdra.dawr.plist").readText()).map { it.groupValues[1] }
+        assertEquals(listOf("/usr/bin/open", "-g", "-a", "/Applications/Dawr.app", "--args", "--background"), words.drop(1).toList())
     }
 
     @Test
