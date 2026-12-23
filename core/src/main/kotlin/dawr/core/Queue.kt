@@ -12,9 +12,9 @@ sealed interface Turn {
     /**
      * [first] is true when no earlier ticket has a running wait, so this one keeps looking for devices.
      * [leases] are the active leases. When one of them ends, a device may be free. [request] is what this ticket has asked
-     * the holder, with the answer.
+     * the holder, with the answer. [fresh] is true when nobody has waited for this ticket before.
      */
-    class Waiting(val position: Int, val first: Boolean, val leases: Set<Long>, val request: Request?) : Turn
+    class Waiting(val position: Int, val first: Boolean, val leases: Set<Long>, val request: Request?, val fresh: Boolean) : Turn
 }
 
 /**
@@ -56,6 +56,7 @@ internal fun enqueue(db: Connection, request: ClaimRequest, now: Long, ask: Ask?
 /** Collects the lease of a ticket whose turn has come, bound to [boundPid]. Otherwise notes that the process [pid] waits for it. */
 fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long, boundPid: Long? = null): Turn = asTicketHolder(ticket, now) { db, offer ->
     if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now, boundPid))
+    val fresh = db.query("SELECT waiter_seen FROM tickets WHERE id = ?", ticket.id) { it.longOrNull("waiter_seen") }.single() == null
     db.execute(
         """
         UPDATE tickets SET waiter_pid = ?, waiter_seen = ?
@@ -63,20 +64,20 @@ fun Ledger.checkIn(ticket: HolderKey, pid: Long, now: Long, boundPid: Long? = nu
         """.trimIndent(),
         pid, now, ticket.id, pid, now - SEEN_EVERY_SECS, now,
     )
-    waiting(db, ticket.id, now)
+    waiting(db, ticket.id, now, fresh)
 }
 
 /** Notes that nobody waits for the ticket any more. Its turn can still have come at the last moment. */
 fun Ledger.stopWaiting(ticket: HolderKey, now: Long, boundPid: Long? = null): Turn = asTicketHolder(ticket, now) { db, offer ->
     if (offer != null) return@asTicketHolder Turn.Granted(collect(db, offer, ticket.id, now, boundPid))
     db.execute("UPDATE tickets SET waiter_pid = NULL, waiter_seen = ? WHERE id = ?", now, ticket.id)
-    waiting(db, ticket.id, now)
+    waiting(db, ticket.id, now, fresh = false)
 }
 
-private fun waiting(db: Connection, id: Long, now: Long): Turn.Waiting {
+private fun waiting(db: Connection, id: Long, now: Long, fresh: Boolean): Turn.Waiting {
     val running = db.query("SELECT id FROM tickets WHERE status = 'waiting' AND waiter_pid IS NOT NULL AND waiter_seen > ?", now - LOST_AFTER_SECS) { it.getLong("id") }
     val ahead = waitingTickets(db).map { it.id }.takeWhile { it != id }
-    return Turn.Waiting(ahead.size + 1, first = ahead.none { it in running }, activeLeases(db).map { it.id }.toSet(), requestOf(db, id))
+    return Turn.Waiting(ahead.size + 1, first = ahead.none { it in running }, activeLeases(db).map { it.id }.toSet(), requestOf(db, id), fresh)
 }
 
 /** Leaves the queue. A lease that was granted but not collected ends too. */

@@ -31,12 +31,12 @@ internal class Waiter(
     /**
      * Returns [Turn.Waiting] only when the [timeout] has passed. It finishes a look that it runs, even if that takes longer.
      * The lease ends when the process [boundPid] is gone. A no of the holder ends the wait, so the agent can decide what to
-     * do. One that is older than this wait does not, unless the same command has [asked].
+     * do. After that the next wait for the same ticket goes on.
      */
-    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null, boundPid: Long? = null, asked: Boolean = false): Turn =
-        Looks().use { wait(ledger, ticket, timeout, boundPid, asked, it) }
+    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null, boundPid: Long? = null): Turn =
+        Looks().use { wait(ledger, ticket, timeout, boundPid, it) }
 
-    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, boundPid: Long?, asked: Boolean, looks: Looks): Turn {
+    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, boundPid: Long?, looks: Looks): Turn {
         val start = System.nanoTime()
         val pid = ProcessHandle.current().pid()
         var leases: Set<Long>? = null
@@ -48,7 +48,7 @@ internal class Waiter(
                 is Turn.Waiting -> turn
             }
             val no = turn.request?.declined
-            if (leases == null) knownNo = no != null && !asked
+            if (leases == null) knownNo = no != null && !turn.fresh
             if (no != null && !knownNo) {
                 // The device can still have come at the last moment.
                 return ledger.stopWaiting(ticket, now(), boundPid) as? Turn.Granted

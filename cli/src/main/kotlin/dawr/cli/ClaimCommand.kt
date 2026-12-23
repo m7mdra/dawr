@@ -89,7 +89,7 @@ internal class ClaimCommand(
     private fun claim(ledger: Ledger, request: ClaimRequest, answered: Set<String>): ClaimResult = asHolder {
         try {
             val result = ledger.claim(request, answered, now(), queue = wait || queue, ask = ask?.let { Ask(oneLine(it), back) })
-            (result as? ClaimResult.Queued)?.notAsked?.let { err("dawr: the holder was not asked: $it") }
+            (result as? ClaimResult.Queued)?.notAsked?.let { err("dawr: the holder was not asked: ${it.reason}") }
             result
         } catch (ambiguous: AmbiguousAskException) {
             throw UsageError(ambiguous.message)
@@ -99,8 +99,9 @@ internal class ClaimCommand(
     }
 
     private fun waitFor(ledger: Ledger, queued: ClaimResult.Queued): ClaimResult.Granted {
+        queued.notAsked?.declined?.let { throw CliktError(afterNo(it, queued.ticket), statusCode = ExitCode.WAIT_TIMED_OUT.code) }
         err("dawr: waiting with ticket ${queued.ticket} at position ${queued.position}")
-        return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid, asked = ask != null) } as Turn.Granted).lease
+        return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid) } as Turn.Granted).lease
     }
 
     private fun now() = clock.instant().epochSecond
