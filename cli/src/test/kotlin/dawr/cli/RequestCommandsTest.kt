@@ -167,15 +167,32 @@ class RequestCommandsTest {
     private fun claim(owner: String, device: String, vararg more: String, err: StringBuffer) = dawr("claim", "--device", device, "--owner", owner, *more, err = err)
 
     @Test
-    fun `a wait that times out repeats the answer`() {
+    fun `a no before the first wait ends that one, and the next one goes on`() {
         val lease = hold()
         val ticket = ask()
         dawr("decline", lease, "two more minutes")
 
-        val waited = dawr("wait", "--ticket", ticket, "--timeout", "1s")
+        val first = dawr("wait", "--ticket", ticket, "--timeout", "9s")
+        assertEquals(5, first.code)
+        assertContains(first.err, "holder declined: two more minutes\nTicket 1 keeps its place")
 
-        assertEquals(5, waited.code)
-        assertContains(waited.err, "holder declined: two more minutes")
+        val next = dawr("wait", "--ticket", ticket, "--timeout", "1s")
+        assertEquals(5, next.code)
+        assertContains(next.err, "wait timed out: ticket 1 is at position 1. holder declined: two more minutes.")
+    }
+
+    @Test
+    fun `after a no the next one that wants to ask does not wait in vain`() {
+        val lease = hold()
+        ask()
+        dawr("decline", lease, "all day")
+
+        val late = claim("late", "Pixel_7", "--wait", "--ask", "me too")
+
+        assertEquals(5, late.code)
+        val ticket = checkNotNull(Regex("keep waiting: dawr wait --ticket (\\S+)").find(late.err)).groupValues[1]
+        assertContains(late.err, "holder declined: all day\nTicket 2 keeps its place for 2m.")
+        assertContains(dawr("wait", "--ticket", ticket, "--timeout", "1s").err, "wait timed out: ticket 2 is at position 2.")
     }
 
     @Test

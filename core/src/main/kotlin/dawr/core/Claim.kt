@@ -31,7 +31,7 @@ sealed interface ClaimResult {
     class Granted(val key: HolderKey, val device: Device, val idleSecs: Long) : ClaimResult
 
     /** [ticket] exists only here, like the key of a lease. [notAsked] says why a claim with an [Ask] did not ask the holder. */
-    class Queued(val ticket: HolderKey, val position: Int, val notAsked: String? = null) : ClaimResult
+    class Queued(val ticket: HolderKey, val position: Int, val notAsked: NotAsked? = null) : ClaimResult
 
     class Busy(val held: List<ListedDevice>) : ClaimResult
 

@@ -100,9 +100,9 @@ class RequestsTest {
         ledger.ask("first")
 
         val second = ledger.ask("second")
-        assertEquals("first has already asked for this device", second.notAsked)
+        assertEquals("first has already asked for this device", second.notAsked?.reason)
         ledger.decline(key, "no", now = 107)
-        assertEquals("the holder has already declined: no", ledger.ask("third").notAsked)
+        assertEquals("the holder has already declined: no", ledger.ask("third").notAsked?.reason)
 
         assertEquals(3, ledger.status().queue.size)
         assertNull(ledger.request(key, now = 108))

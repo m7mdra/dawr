@@ -34,16 +34,19 @@ class NoRequestException(message: String) : Exception(message)
 
 class NotTakenOverException(message: String) : Exception(message)
 
-/** Asks the holder of the one device that the ticket waits for. Returns why the holder is not asked, or null. */
-internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevice>, now: Long): String? {
+/** Why the holder was not asked. [declined] is the message of a holder who has already said no to somebody. */
+class NotAsked(val reason: String, val declined: String? = null)
+
+/** Asks the holder of the one device that the ticket waits for. Null when the holder is asked. */
+internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevice>, now: Long): NotAsked? {
     val (device, holder) = held.singleOrNull()
         ?: throw AmbiguousAskException("A request goes to one holder, and these devices fit: ${held.joinToString(", ") { it.device.id }}.")
     val lease = checkNotNull(holder)
     if (ask.lost != null) putInFrontOfAgents(db, ticket, ask.lost, device)
     val earlier = requests(db, "r.lease_id = ? AND (r.declined_at IS NOT NULL OR t.status = 'waiting')", lease.id).firstOrNull()
-    if (lease.ending) return "the lease of ${lease.owner} is already ending"
-    if (earlier?.declined != null) return "the holder has already declined: ${earlier.declined}"
-    if (earlier != null) return "${earlier.owner} has already asked for this device"
+    if (lease.ending) return NotAsked("the lease of ${lease.owner} is already ending")
+    if (earlier?.declined != null) return NotAsked("the holder has already declined: ${earlier.declined}", earlier.declined)
+    if (earlier != null) return NotAsked("${earlier.owner} has already asked for this device")
     db.execute("INSERT INTO requests(lease_id, ticket_id, reason, asked_at) VALUES (?, ?, ?, ?)", lease.id, ticket.id, ask.reason, now)
     db.record(Event(now, "asked", device.id, lease.id, ticket.id, ticket.owner, ask.reason))
     return null
