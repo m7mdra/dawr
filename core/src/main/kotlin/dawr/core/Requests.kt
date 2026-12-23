@@ -25,7 +25,7 @@ data class AgentRef(val session: String, val agent: String?)
 /** The longest reason and the longest message. */
 const val MAX_REQUEST_TEXT = 500
 
-/** Part of a claim. [lost] is a lease that a person took over: its agent goes in front of the other agents. */
+/** Part of a claim. [lost] is a lease that a person took over: its agent goes in front, see [putInFrontOfAgents]. */
 class Ask(val reason: String, val lost: HolderKey? = null)
 
 class AmbiguousAskException(message: String) : Exception(message)
@@ -76,16 +76,21 @@ private fun putInFrontOfAgents(db: Connection, ticket: Ticket, lost: HolderKey, 
     putInFrontOfAgents(db, ticket.id)
 }
 
+/** People stay in front, and so does every agent that a person moved there. */
 private fun putInFrontOfAgents(db: Connection, ticketId: Long) {
-    val front = db.query("SELECT coalesce(max(priority), 0) + 1 AS front FROM tickets WHERE status = 'waiting' AND owner_kind <> 'human'") { it.getInt("front") }.single()
+    if (db.query("SELECT id FROM tickets WHERE id = ? AND $PLACED_BY_PERSON", ticketId) { it.getLong("id") }.isNotEmpty()) return
+    val front = db.query("SELECT coalesce(max(priority), 0) + 1 AS front FROM tickets WHERE status = 'waiting' AND NOT $PLACED_BY_PERSON") { it.getInt("front") }.single()
     db.execute("UPDATE tickets SET priority = ? WHERE id = ?", front, ticketId)
-    db.execute("UPDATE tickets SET priority = priority + ? WHERE status = 'waiting' AND owner_kind = 'human'", front + 1)
+    db.execute("UPDATE tickets SET priority = priority + ? WHERE status = 'waiting' AND $PLACED_BY_PERSON", front + 1)
 }
+
+private const val PLACED_BY_PERSON =
+    "(owner_kind = 'human' OR EXISTS (SELECT 1 FROM events WHERE events.ticket_id = tickets.id AND events.type = '$MOVED_TO_FRONT'))"
 
 /** The open request to the holder of a lease. */
 fun Ledger.request(key: HolderKey, now: Long): Request? = asHolder(key, now) { db, lease -> openRequest(db, lease.id) }
 
-/** The holder gives its device back. That is a yes to a request that it has seen, so the one who asked goes before the other agents. */
+/** The holder gives its device back. That is a yes to a request that it has seen, so [putInFrontOfAgents] moves the one who asked. */
 internal fun sayYes(db: Connection, leaseId: Long) {
     openRequest(db, leaseId)?.takeIf { it.seen }?.let { putInFrontOfAgents(db, it.ticketId) }
 }
