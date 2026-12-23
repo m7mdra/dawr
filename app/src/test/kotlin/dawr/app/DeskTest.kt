@@ -29,6 +29,7 @@ import java.time.ZoneOffset
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteExisting
@@ -89,6 +90,39 @@ class DeskTest {
         desk.perform(Action.TakeOver(key.id, null))
 
         assertEquals(1, cleared)
+    }
+
+    @Test
+    fun `the window goes on while a device that hangs is cleared`() {
+        val inside = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val phones = object : DeviceProvider by Phones("one", "two") {
+            override fun clear(device: Device, since: Instant): List<String> {
+                if (device.name == "one") { inside.countDown(); goOn.await(30, TimeUnit.SECONDS) }
+                return emptyList()
+            }
+        }
+        val desk = desk(phones)
+        desk.look()
+        fun lease(device: String, idle: Long) = ledger { it.claim(ClaimRequest(Want(device = device), "agent", null, idle), setOf("android:one", "android:two"), now) }.let { assertIs<ClaimResult.Granted>(it).key }
+        val other = lease("two", idle = 1_000)
+        val key = lease("one", idle = 60)
+        ledger { it.endCommand(it.startCommand(key, "test", now) { ProcessRef(999_999, System.currentTimeMillis()) }, "exit 0", now) }
+        now += 100
+        val slow = thread { desk.refresh() }
+        try {
+            assertTrue(inside.await(10, TimeUnit.SECONDS))
+
+            val action = thread { desk.perform(Action.TakeOver(other.id, null)) }
+            action.join(3_000)
+
+            assertFalse(action.isAlive)
+            assertEquals(null, desk.state.value.board?.cards?.first { it.device.name == "two" }?.lease)
+            assertEquals(listOf("Sam"), desk.state.value.board?.queue?.map { it.owner })
+        } finally {
+            goOn.countDown()
+            slow.join()
+        }
     }
 
     private fun Desk.lease(): Lease? = assertNotNull(state.value.board).cards.single().lease

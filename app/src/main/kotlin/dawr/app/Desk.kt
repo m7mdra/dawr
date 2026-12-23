@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Clock
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * [board] is null until the ledger was read, and stays when it cannot be read any more. [warnings] are from the last look.
@@ -67,6 +68,9 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     /** Devices that a ticket of the person has got. */
     val grants = Channel<Device>(Channel.UNLIMITED)
 
+    private val reaping = ReentrantLock()
+    @Volatile private var reapProblem: String? = null
+
     /** Held by a look, so a claim can wait for it. */
     private val looking = Any()
 
@@ -78,7 +82,13 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     suspend fun run(watched: () -> Boolean): Unit = coroutineScope {
         launch(Dispatchers.IO) {
             while (true) {
-                refresh()
+                reap()
+                delay(REFRESH_MS)
+            }
+        }
+        launch(Dispatchers.IO) {
+            while (true) {
+                read()
                 delay(REFRESH_MS)
             }
         }
@@ -98,11 +108,29 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     }
 
     /** Ends what nobody uses any more and reads the ledger. */
-    @Synchronized
     fun refresh() {
+        reap()
+        read()
+    }
+
+    /** This can wait for a device that hangs, so nobody waits for it. */
+    private fun reap() {
+        if (!reaping.tryLock()) return
+        try {
+            withLedger { it.reap(now()) }
+            reapProblem = null
+        } catch (failure: Exception) {
+            reapProblem = describe(failure)
+        } finally {
+            reaping.unlock()
+        }
+    }
+
+    @Synchronized
+    private fun read() {
         val before = state.value
         val after = try {
-            before.copy(board = withLedger { it.reap(now()); it.board() }, now = now(), problem = null)
+            before.copy(board = withLedger { it.board() }, now = now(), problem = reapProblem)
         } catch (failure: Exception) {
             before.copy(problem = describe(failure))
         }

@@ -21,11 +21,12 @@ fun Ledger.held(key: HolderKey, now: Long): ListedDevice = asHolder(key, now) { 
  * [line] is the command for the event log.
  */
 fun Ledger.startCommand(key: HolderKey, line: String, now: Long, start: () -> ProcessRef): RunningCommand {
+    val device = held(key, now).device.id
     var started: ProcessRef? = null
     try {
-        return asHolder(key, now) { db, lease ->
-            record(db, lease, start().also { started = it }, line, now)
-        }
+        return withDevice(device) {
+            asHolder(key, now) { db, lease -> record(db, lease, start().also { started = it }, line, now) }
+        } ?: throw CannotRunException("$device does not answer. Dawr still clears it of an earlier command.", ExitCode.NO_MATCH.code)
     } catch (failure: Throwable) {
         started?.let { processes.stop(it, STOP_GRACE) }
         throw failure
@@ -72,15 +73,11 @@ fun Ledger.stopCommand(command: RunningCommand, control: ProcessControl = proces
  * [result] says how the command ended. The idle time of the lease starts now. When Dawr [stopped] the command, what it
  * left on the device ends as well.
  */
-fun Ledger.endCommand(command: RunningCommand, result: String, now: Long, stopped: Boolean = false) =
-    clearBefore(now, { listOfNotNull(leftoversOf(it, command, stopped)) }) {
-        write { db ->
-            if (markEnded(db, command, result, now)) {
-                touch(db, command.leaseId, now)
-                finishEnding(db, command.leaseId, now)
-            }
-        }
-    }
+fun Ledger.endCommand(command: RunningCommand, result: String, now: Long, stopped: Boolean = false) {
+    val end = { write { db -> if (markEnded(db, command, result, now)) touch(db, command.leaseId, now) } }
+    if (stopped) clearAfter(command, now, CLEAR_PATIENCE, end) else end()
+    finish(command.leaseId, now)
+}
 
 /** With these reasons a running command may finish. */
 private val FINISH_FIRST = setOf("released", "owner_dead")
