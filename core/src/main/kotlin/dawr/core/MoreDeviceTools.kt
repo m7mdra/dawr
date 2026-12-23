@@ -58,6 +58,18 @@ private fun after(option: String, args: List<String>, fits: (program: String) ->
 
 internal fun androidWords(args: List<String>) = plainWords(args, setOf("--sdk", "--device"))
 
+/** How to name the device in a command of the Android CLI that can take any. Null when it takes none, or only a name of an AVD that has to be there. */
+internal fun howToNameInAndroid(args: List<String>): String? {
+    val words = androidWords(args)
+    return when {
+        moreDeviceTools["android"]?.usesDevice(args) != true -> null
+        words.first() == "emulator" -> "with `\"{device}\"` after `stop`.".takeIf { words[1] == "stop" }
+        // The option belongs to `input`, not to the command after it.
+        words.first() == "input" -> "with `--device=\"{device}\"` right after `input`."
+        else -> "with `--device=\"{device}\"`."
+    }
+}
+
 private fun androidUsesDevice(words: List<String>) = when (words.firstOrNull()) {
     "install", "run", "layout" -> true
     // This only reads a screenshot that is there already.

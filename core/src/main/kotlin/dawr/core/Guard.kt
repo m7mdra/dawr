@@ -28,7 +28,10 @@ private fun denial(call: ToolCall): String? {
     return when {
         run?.canName == false -> cannotName(call, run)
         run != null -> noLease(call, run.platform, " Name the device there ${howToName(call)}")
-        else -> deviceTool(tool)?.takeIf { it.usesDevice(call.args) }?.let { noLease(call, it.platform) }
+        else -> deviceTool(tool)?.takeIf { it.usesDevice(call.args) }?.let {
+            val how = if (tool == "android") howToNameInAndroid(call.args) else null
+            noLease(call, it.platform, how?.let { " Name the device there $how" }.orEmpty())
+        }
     }
 }
 

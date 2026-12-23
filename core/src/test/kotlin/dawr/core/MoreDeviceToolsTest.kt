@@ -267,6 +267,21 @@ class MoreDeviceToolsTest {
     ) { command -> assertContains(assertNotNull(denial(command)), "`dawr exec LEASE -- ") }
 
     @Test
+    fun `the guard tells the Android CLI to name the device in the way that exec accepts`() {
+        val hints = listOf(
+            Triple("android device hub", "with `--device=\"{device}\"`.", "android device hub --device=P"),
+            Triple("android input key back", "with `--device=\"{device}\"` right after `input`.", "android input --device=P key back"),
+            Triple("android emulator stop", "with `\"{device}\"` after `stop`.", "android emulator stop P"),
+        )
+        for ((command, hint, followed) in hints) {
+            assertContains(assertNotNull(denial(command)), "`dawr exec LEASE -- $command`. Name the device there $hint Do not work around this.")
+            assertNotNull(otherDeviceIn(command.split(' '), phone, listOf(phone)), command)
+            assertNull(otherDeviceIn(followed.split(' '), phone, listOf(phone)), followed)
+        }
+        listOf("android emulator start Pixel_7", "android emulator remove Pixel_7").forEach { assertEquals(false, "Name the device" in denial(it).orEmpty(), it) }
+    }
+
+    @Test
     fun `the event log does not get the text that the Android CLI types`() = check(
         "android input text hunter2 'id=password'",
         "android input --device=X text 'my hunter2' 'id=a' --submit",

@@ -12,7 +12,7 @@ fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): Str
 private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
     cutsOffEveryone(call)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
-    if (call.tool == "android") return avdChoice(call.args, mine, known)
+    if (call.tool == "android") return androidChoice(call, mine, known)
     val run = appRun(call) ?: return null
     val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
@@ -33,8 +33,13 @@ private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device
     }
 }
 
-/** The Android CLI also takes the name of an AVD. That can be an ordinary word, so only the places that name a device count. */
-private fun avdChoice(args: List<String>, mine: Device, known: List<Device>): String? {
+/**
+ * The Android CLI takes any device when nothing names one. It also takes the name of an AVD. That can be an ordinary word,
+ * so only the places that name a device count.
+ */
+private fun androidChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
+    // The rest is for the build system.
+    val args = call.args.takeWhile { it != "--" }
     val words = androidWords(args)
     val name = when {
         words.firstOrNull() != "emulator" -> optionValue(args, setOf("--device"))
@@ -42,8 +47,10 @@ private fun avdChoice(args: List<String>, mine: Device, known: List<Device>): St
         else -> null
     }
     // Not the name of the device, because a phone can be called like an AVD.
-    if (name == null || name == mine.id.removePrefix("android:avd:")) return null
-    return known.firstOrNull { it.kind == DeviceKind.ANDROID_EMU && it.id != mine.id && it.name.equals(name, ignoreCase = true) }?.let { notCovered(name, it) }
+    val isMine = name != null && (name.equals(mine.nativeId, ignoreCase = true) || name == mine.id.removePrefix("android:avd:") || name.startsWith("$"))
+    if (isMine) return null
+    known.firstOrNull { it.kind == DeviceKind.ANDROID_EMU && it.id != mine.id && it.name.equals(name, ignoreCase = true) }?.let { return notCovered(it.name.orEmpty(), it) }
+    return howToNameInAndroid(args)?.let { "`${shown(call)}` can use another device. Name the leased one $it" }
 }
 
 private fun namedDevice(command: List<String>, mine: Device, known: List<Device>): String? {
