@@ -76,7 +76,7 @@ class ExecTest {
         ledger.reap(now = 50_000_060)
 
         assertNull(ledger.lease(key.id))
-        assertEquals(listOf("granted", "exec: sleep 50", "exec_ended: exit 0", "idle_expired"), ledger.events())
+        assertEquals(listOf("granted", "exec: sleep 50", "exec_ended: exit 0 (13888h 51m) sleep 50", "idle_expired"), ledger.events())
     }
 
     @Test
@@ -186,7 +186,7 @@ class ExecTest {
         assertNull(ledger.lease(key.id))
         ledger.grantQueue(setOf("android:P"), now = 121)
         assertIs<Turn.Granted>(ledger.checkIn(ticket, me, now = 121))
-        assertEquals(listOf("granted", "exec: sleep 50", "queued", "ending: released", "exec_ended: exit 0", "released"), ledger.events().take(6))
+        assertEquals(listOf("granted", "exec: sleep 50", "queued", "ending: released", "exec_ended: exit 0 (20s) sleep 50", "released"), ledger.events().take(6))
         assertEquals("Lease 1 has ended: released.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, now = 122) }.message)
     }
 
@@ -237,7 +237,7 @@ class ExecTest {
 
         assertFalse(processes.isAlive(command.process))
         assertEquals(130L to false, ledger.lease(key.id)?.let { it.lastActivity to it.running })
-        assertEquals("exec_ended: stopped, because its `dawr exec` died", ledger.events().last())
+        assertEquals("exec_ended: stopped, because its `dawr exec` died (50s) sleep 50", ledger.events().last())
         ledger.reap(now = 190)
         assertNull(ledger.lease(key.id))
     }
@@ -295,7 +295,7 @@ class ExecTest {
         ledger.endCommand(boot, "ready", now = 50_002)
 
         assertNull(ledger.lease(key.id))
-        assertEquals(listOf("granted", "exec: dawr boot", "ending: revoked", "exec_ended: ready", "revoked"), ledger.events())
+        assertEquals(listOf("granted", "exec: dawr boot", "ending: revoked", "exec_ended: ready (13h 51m) dawr boot", "revoked"), ledger.events())
     }
 
     @Test
@@ -309,7 +309,7 @@ class ExecTest {
         ledger.reap(now = 160)
 
         assertNull(ledger.lease(key.id))
-        assertEquals(listOf("granted", "exec: dawr boot", "exec_ended: its `dawr boot` died", "idle_expired"), ledger.events())
+        assertEquals(listOf("granted", "exec: dawr boot", "exec_ended: its `dawr boot` died (59s) dawr boot", "idle_expired"), ledger.events())
     }
 
     @Test
@@ -363,7 +363,21 @@ class ExecTest {
         assertNull(ledger.lossOf(command))
         ledger.finish(command, now = 104)
         assertNull(ledger.lease(key.id))
-        assertEquals(listOf("granted", "exec: sleep 50", "ending: owner_dead", "exec_ended: exit 0", "owner_dead"), ledger.events())
+        assertEquals(listOf("granted", "exec: sleep 50", "ending: owner_dead", "exec_ended: exit 0 (4s) sleep 50", "owner_dead"), ledger.events())
+    }
+
+    @Test
+    fun `the end of a command says which one it was and how long it took`() = withLedger { ledger ->
+        val key = ledger.newLease()
+        val first = ledger.run(key, line = "first ${"x".repeat(200)}")
+        val second = ledger.run(key, now = 102, line = "second")
+
+        ledger.finish(first, now = 190)
+        ledger.finish(second, now = 105)
+
+        val (firstEnd, secondEnd) = ledger.events().takeLast(2)
+        assertEquals("exec_ended: exit 0 (1m) first ${"x".repeat(94)}...", firstEnd)
+        assertEquals("exec_ended: exit 0 (3s) second", secondEnd)
     }
 
     @Test

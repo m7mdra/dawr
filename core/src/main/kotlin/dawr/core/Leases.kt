@@ -8,6 +8,7 @@ class UnknownLeaseException(message: String, val takenOver: TakenOver? = null, v
 /** Resets the idle timer. */
 fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, lease ->
     db.execute("UPDATE leases SET last_activity = ? WHERE id = ?", now, lease.id)
+    db.record(Event(now, "renewed", lease.deviceId, lease.id, owner = lease.owner))
     lease.copy(lastActivity = now)
 }
 

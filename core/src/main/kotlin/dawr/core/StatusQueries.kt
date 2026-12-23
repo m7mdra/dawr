@@ -14,6 +14,11 @@ internal fun Connection.record(event: Event) = execute(
     event.ts, event.type, event.deviceId, event.leaseId, event.ticketId, event.owner, event.detail,
 )
 
+/** Like [record], but only once when agents repeat what did not work. */
+internal fun Connection.recordOnce(event: Event) {
+    if (lastEvents(this, 1).firstOrNull()?.copy(ts = event.ts) != event) record(event)
+}
+
 internal fun devices(db: Connection) =
     db.query("SELECT id, kind, native_id, name, os, state FROM devices ORDER BY id") {
         Device(

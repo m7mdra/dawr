@@ -422,7 +422,7 @@ class AcceptanceTest {
 
         assertEquals(143, run.finish().first)
         assertTrue(!runs(pid))
-        assertContains(start("status").finish().second, Regex("exec_ended .* its `dawr exec` died\n"))
+        assertContains(start("status").finish().second, Regex("exec_ended .* its `dawr exec` died \\(\\d+s\\) .*\n"))
     }
 
     @Test

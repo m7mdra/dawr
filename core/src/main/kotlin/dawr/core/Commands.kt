@@ -121,18 +121,28 @@ internal fun Ledger.stopAbandoned(command: RunningCommand): String? = when {
 
 /** False when it was marked before. */
 internal fun markEnded(db: Connection, command: RunningCommand, result: String, now: Long): Boolean {
-    db.query("UPDATE execs SET ended_at = ? WHERE id = ? AND ended_at IS NULL RETURNING id", now, command.id) { it.getLong("id") }
+    val startedAt = db.query("UPDATE execs SET ended_at = ? WHERE id = ? AND ended_at IS NULL RETURNING started_at", now, command.id) { it.getLong("started_at") }
         .firstOrNull() ?: return false
     val (device, owner) = db.query("SELECT device_id, owner FROM leases WHERE id = ?", command.leaseId) { it.getString("device_id") to it.getString("owner") }.single()
-    db.record(Event(now, "exec_ended", device, command.leaseId, owner = owner, detail = result))
+    val detail = "$result (${duration(now - startedAt)}) ${shorten(lineOf(db, command), SHOWN_CHARS)}"
+    db.record(Event(now, "exec_ended", device, command.leaseId, owner = owner, detail = detail))
     return true
+}
+
+/** Each command has its own event, in the same order. */
+private fun lineOf(db: Connection, command: RunningCommand): String {
+    val before = db.query("SELECT count(*) AS before FROM execs WHERE lease_id = ? AND id < ?", command.leaseId, command.id) { it.getInt("before") }.single()
+    return db.query("SELECT detail FROM events WHERE lease_id = ? AND type = 'exec' ORDER BY id LIMIT 1 OFFSET ?", command.leaseId, before) { it.getString("detail") }.single()
 }
 
 private fun touch(db: Connection, leaseId: Long, now: Long) =
     db.execute("UPDATE leases SET last_activity = ? WHERE id = ? AND ended_at IS NULL", now, leaseId)
 
 private const val LOGGED_CHARS = 500
+private const val SHOWN_CHARS = 100
 private val secret = Regex("\\b(\\d+)-[a-z0-9]{8}\\b")
 
 /** Without the secrets of leases and tickets, because every agent can read the events. */
-private fun forLog(line: String) = secret.replace(line, "$1-***").let { if (it.length > LOGGED_CHARS) it.take(LOGGED_CHARS) + "..." else it }
+internal fun forLog(line: String) = shorten(secret.replace(line, "$1-***"), LOGGED_CHARS)
+
+private fun shorten(line: String, length: Int) = if (line.length > length) line.take(length) + "..." else line

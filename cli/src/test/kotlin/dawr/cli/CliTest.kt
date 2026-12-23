@@ -391,6 +391,18 @@ class CliTest {
     }
 
     @Test
+    fun `a busy claim is recorded, and a repeated one only once`() {
+        found = { Discovery(listOf(pixel)) }
+        claimed()
+
+        repeat(3) { dawr("claim", "--owner", "late", "--purpose", "smoke test") }
+        dawr("claim", "--owner", "other")
+
+        val busy = dawr("status").out.lines().filter { " busy " in it }.map { it.substringAfter(" busy ").trim().replace(Regex(" {2,}"), " | ") }
+        assertEquals(listOf("android:avd:Pixel_7 | - | - | other | held by login-tests", "android:avd:Pixel_7 | - | - | late | smoke test, held by login-tests"), busy)
+    }
+
+    @Test
     fun `a claim without a match exits 4 and says why`() {
         val offline = pixel.copy(id = "android:avd:Old", name = "Old", nativeId = "emulator-5556", state = DeviceState.OFFLINE)
         found = { Discovery(listOf(offline)) }

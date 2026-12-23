@@ -131,7 +131,7 @@ class ExecCommandTest {
         assertEquals(Run(3, "", ""), run)
         assertEquals("id=emulator-5554 1 android:avd:Pixel_7 emulator-5554 none", waitForFile("out"))
         assertEquals(0, looks)
-        assertContains(dawr("status").out, Regex("exec_ended .* exit 3\n"))
+        assertContains(dawr("status").out, Regex("exec_ended .* exit 3 \\(\\d+s\\) sh -c .*\n"))
     }
 
     @Test
@@ -219,7 +219,7 @@ class ExecCommandTest {
         assertEquals(Run(9, "", "dawr: stopped the command after 1s (--max). Lease 1 is still yours.\n"), run)
         assertFalse(runs(waitForFile("pid")))
         assertEquals("0s of 1m", leaseState())
-        assertContains(dawr("status").out, Regex("exec_ended .* stopped after 1s \\(--max\\)\n"))
+        assertContains(dawr("status").out, Regex("exec_ended .* stopped after 1s \\(--max\\) \\(\\d+s\\) .*\n"))
     }
 
     @Test

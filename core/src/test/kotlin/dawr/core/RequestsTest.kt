@@ -323,6 +323,7 @@ class RequestsTest {
 
         assertEquals("asker", ledger.takeRequest(key.id, now = 106)?.owner)
 
+        assertEquals(Event(106, "request_seen", "android:P", key.id, asked.ticket.id, "holder"), ledger.status().events.first())
         assertNull(ledger.takeRequest(key.id, now = 107))
         assertEquals(true, ledger.waiting(asked.ticket).request?.seen)
         assertNotNull(ledger.request(key, now = 107))

@@ -145,6 +145,14 @@ internal fun Ledger.updateNews(db: Connection) {
 
 private fun agentsHaveNews(db: Connection) = requests(db, "$OPEN AND r.told_at IS NULL AND l.owner_kind = 'agent'").isNotEmpty()
 
+/** The guard refused a command. The last lease that the [agent] used, if there is one, tells its name. */
+fun Ledger.recordBlocked(agent: AgentRef?, reason: String, now: Long) = write { db ->
+    val owner = agent?.let {
+        db.query("SELECT owner FROM leases WHERE session_id = ? AND agent_id IS ? ORDER BY id DESC LIMIT 1", it.session, it.agent) { row -> row.getString("owner") }.firstOrNull()
+    }
+    db.recordOnce(Event(now, "blocked", owner = owner, detail = forLog(reason)))
+}
+
 private fun Ledger.noteHolder(agent: AgentRef, used: List<HolderKey>) {
     if (used.isEmpty()) return
     val known = "SELECT token_hash FROM leases WHERE id = ? AND ended_at IS NULL AND (session_id IS NOT ? OR agent_id IS NOT ?)"
@@ -158,7 +166,11 @@ private fun Ledger.takeRequests(which: String, vararg args: Any?, now: Long): Li
     val untold = "$which AND $OPEN AND r.told_at IS NULL"
     if (read { requests(it, untold, *args) }.isEmpty()) return emptyList()
     return write { db ->
-        requests(db, untold, *args).onEach { db.execute("UPDATE requests SET told_at = ? WHERE lease_id = ? AND ticket_id = ?", now, it.leaseId, it.ticketId) }
+        requests(db, untold, *args).onEach { request ->
+            db.execute("UPDATE requests SET told_at = ? WHERE lease_id = ? AND ticket_id = ?", now, request.leaseId, request.ticketId)
+            val holder = activeLeases(db).first { it.id == request.leaseId }
+            db.record(Event(now, "request_seen", holder.deviceId, holder.id, request.ticketId, holder.owner))
+        }
     }
 }
 
