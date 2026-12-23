@@ -31,6 +31,10 @@ application {
     )
 }
 
+distributions.main {
+    contents { from(rootProject.files("LICENSE", "THIRD_PARTY_NOTICES.txt")) }
+}
+
 // JAVA_HOME often names the older JDK of an Android project, so the installed launcher first tries the JDK of this build.
 // The archives of distZip and distTar keep the plain launcher, because that JDK is only on this machine.
 tasks.installDist {

@@ -234,3 +234,7 @@ The ledger is `~/.dawr/ledger.db`. Set `DAWR_HOME` to use another folder.
 The schema is in `core/src/main/resources/dawr/migrations`. To change it, add the next numbered file and list it in `Migrations.kt`. Never edit a file that has shipped.
 
 Exit codes are in `ExitCode.kt`. An unexpected failure exits 1 with one line on stderr.
+
+## License
+
+Dawr is under the [Apache License 2.0](LICENSE). The libraries that it brings keep their own licenses, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Both files are in the packaged app too.
