@@ -6,8 +6,11 @@ import java.time.Duration
 /** How long a ticket stays without a running wait, and a granted lease without being collected. */
 const val GRACE_SECS = 120L
 
+private const val KEPT_SECS = 30L * 24 * 60 * 60
+
 /** Ends the leases and cancels the tickets that nobody uses any more, and stops the commands that nobody watches. */
 fun Ledger.reap(now: Long) {
+    deleteOldEvents(now)
     endUnused(now)
     val abandoned = read { abandonedCommands(it) }
     abandoned.forEach { command ->
@@ -18,6 +21,17 @@ fun Ledger.reap(now: Long) {
     if (abandoned.isNotEmpty()) endUnused(now)
     // Another process may clear one of the devices, and that one ends its lease then.
     read(::unfinishedLeases).forEach { finish(it.id, now, Duration.ZERO) }
+}
+
+/** Dawr reads the events of a lease that is active and of a ticket that waits, so these stay. */
+private fun Ledger.deleteOldEvents(now: Long) {
+    val end = now - KEPT_SECS
+    val oldest = read { db -> db.query("SELECT ts FROM events ORDER BY id LIMIT 1") { it.getLong("ts") } }.firstOrNull() ?: return
+    if (oldest >= end) return
+    val old = "ts < ? AND (lease_id IS NULL OR lease_id NOT IN (SELECT id FROM leases WHERE ended_at IS NULL)) " +
+        "AND (ticket_id IS NULL OR ticket_id NOT IN (SELECT id FROM tickets WHERE status = 'waiting'))"
+    if (read { db -> db.query("SELECT id FROM events WHERE $old LIMIT 1", end) { it.getLong("id") } }.isEmpty()) return
+    write { it.execute("DELETE FROM events WHERE $old", end) }
 }
 
 /** This is quick. What takes seconds comes after it. */

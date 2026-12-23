@@ -381,6 +381,21 @@ class ExecTest {
     }
 
     @Test
+    fun `events are deleted after 30 days, but not those of an active lease`() = withLedger { ledger ->
+        val month = 30L * 24 * 60 * 60
+        ledger.release(ledger.newLease(), now = 110)
+        val command = ledger.run(ledger.newLease(), now = 111)
+
+        ledger.reap(now = 110 + month)
+        assertEquals(listOf("released", "granted", "exec: sleep 50"), ledger.events())
+        ledger.reap(now = 200 + month)
+        assertEquals(listOf("granted", "exec: sleep 50"), ledger.events())
+
+        ledger.finish(command, now = 200 + month)
+        assertEquals("exec_ended: exit 0 (720h 1m) sleep 50", ledger.events().last())
+    }
+
+    @Test
     fun `the event log hides the secrets of leases and tickets`() = withLedger { ledger ->
         val key = ledger.newLease()
         val command = ledger.run(key, line = "sh -c 'dawr renew $key' ${"x".repeat(1_000)}")

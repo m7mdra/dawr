@@ -111,7 +111,7 @@ dawr exec 7-k3f9x2mq -- npm run android -- --device "{device}"
 
 It reads only the command line, so it does not see what a script does. The command line also goes into the event log, so keep passwords out of it.
 
-The event log keeps what happened to each device: claims, also those that found everything busy, commands with their time and exit code, requests and answers, and commands that the guard blocked. It does not keep what a command prints. `dawr status` shows the last events, and the app shows more.
+The event log keeps what happened to each device: claims, also those that found everything busy, commands with their time and exit code, requests and answers, and commands that the guard blocked. It does not keep what a command prints, and it deletes events after 30 days. `dawr status` shows the last events, and the app shows more.
 
 | Exit code | Meaning |
 | --- | --- |
