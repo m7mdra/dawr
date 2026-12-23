@@ -38,10 +38,13 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 private val driverLog = Logger.getLogger("org.sqlite")
+private val onMac = System.getProperty("os.name").startsWith("Mac")
 
 fun main(args: Array<String>) {
     // The driver logs stack traces for errors that the window shows.
     driverLog.level = Level.OFF
+    // Lets macOS color the icon in its menu bar.
+    System.setProperty("apple.awt.enableTemplateImages", "true")
     val desk = Desk(DawrHome.resolve(), deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
     application { App(desk, loginItem(), commandLink(), startHidden = BACKGROUND in args) }
 }
@@ -68,7 +71,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
 
     if (isTraySupported) {
         val waiting = state.board?.queue.orEmpty().size
-        Tray(remember(waiting) { TrayIcon(waiting) }, tray, tooltip = "Dawr: ${state.board?.summary() ?: "no ledger"}", onAction = ::show) {
+        Tray(remember(waiting) { TrayIcon(waiting, template = onMac) }, tray, tooltip = "Dawr: ${state.board?.summary() ?: "no ledger"}", onAction = ::show) {
             Item("Show Dawr", onClick = ::show)
             Item("Quit", onClick = ::exitApplication)
         }

@@ -46,8 +46,8 @@ compose.desktop {
             // macOS rejects a version that starts with 0.
             macOS.packageVersion = "1.0.0"
             macOS.bundleID = "io.github.m7mdra.dawr"
-            macOS.iconFile.set(project.file("icons/Dawr.icns"))
-            linux.iconFile.set(project.file("icons/Dawr.png"))
+            macOS.iconFile.set(rootProject.file("art/Dawr.icns"))
+            linux.iconFile.set(rootProject.file("art/Dawr.png"))
             macOS.signing {
                 val certificate = providers.environmentVariable("DAWR_CERTIFICATE")
                 sign.set(certificate.map { true }.orElse(false))
