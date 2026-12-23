@@ -55,7 +55,15 @@ private val wrappers = mapOf(
 internal fun isWrapper(tool: String) = tool in wrappers
 
 /** npm packages with another name than their tool. */
-private val packages = mapOf("@expo/cli" to "expo", "@react-native-community/cli" to "react-native")
+private val packages = mapOf(
+    "@expo/cli" to "expo",
+    "@react-native-community/cli" to "react-native",
+    "@capacitor/cli" to "cap",
+    "@ionic/cli" to "ionic",
+    "@tauri-apps/cli" to "tauri",
+    "eas-cli" to "eas",
+    "nativescript" to "ns",
+)
 
 /** Without the folder, the version of a package and the ending of a program. A variable without a known value goes by its name. */
 internal fun toolName(word: String): String {
@@ -105,7 +113,7 @@ private fun isScript(tool: String) = tool.endsWith(".sh")
 
 /** Such as `accept-dialogs.sh adb install app.apk`. */
 private fun startedByScript(call: ToolCall): Started? {
-    val start = call.args.indexOfFirst { word -> toolName(word).let { deviceTool(it) != null || it in shells || it in launchers || it in wrappers } }
+    val start = call.args.indexOfFirst { word -> toolName(word).let { isDeviceTool(it) || it in shells || it in launchers || it in wrappers } }
     return if (start < 0) null else Started(ShellCommand(call.args.drop(start)), call.shown.dropLast(call.args.size - start))
 }
 
@@ -125,7 +133,7 @@ private fun startedByShell(args: List<String>, input: String?): List<Started> {
         has('c', options) -> started(operands.firstOrNull().orEmpty())
         operands.isEmpty() || has('s', options) -> started(input.orEmpty())
         // With a file as its argument a shell does not read its input.
-        else -> listOf(Started(ShellCommand(operands))).filter { toolName(operands.first()).let { isScript(it) || deviceTool(it) != null } }
+        else -> listOf(Started(ShellCommand(operands))).filter { toolName(operands.first()).let { isScript(it) || isDeviceTool(it) } }
     }
 }
 

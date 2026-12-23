@@ -3,7 +3,10 @@ package dawr.core
 /** A tool that can use a device. [platform] is null when it has several. */
 internal class DeviceTool(val platform: String?, val usesDevice: (args: List<String>) -> Boolean)
 
-internal fun deviceTool(name: String) = deviceTools[name] ?: if (name.startsWith("idevice")) DeviceTool("ios", always) else null
+internal fun deviceTool(name: String) = deviceTools[name] ?: moreDeviceTools[name] ?: if (name.startsWith("idevice")) DeviceTool("ios", always) else null
+
+/** Whether a word somewhere in a command names such a tool. */
+internal fun isDeviceTool(name: String) = name !in ordinaryWords && deviceTool(name) != null
 
 private val always = { _: List<String> -> true }
 
@@ -30,6 +33,7 @@ private fun flutterUsesDevice(args: List<String>): Boolean {
     if (args.any { it == "--help" || it == "-h" } || device in setOf("chrome", "edge", "web-server")) return false
     return when (firstWord(args, setOf("-d", "--device-id"))) {
         "run", "drive", "attach", "install", "logs", "screenshot" -> true
+        "emulators" -> args.any { it.substringBefore('=') == "--launch" }
         "test" -> device != null || args.any { "integration_test" in it }
         else -> false
     }

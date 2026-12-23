@@ -22,6 +22,7 @@ private fun denial(call: ToolCall): String? {
         return "Do not set DAWR_HOME. It opens another ledger, where the leases of other agents do not show."
     }
     if (tool == null || call.args.size == 1 && call.args.single() in questions) return null
+    cutsOffEveryone(call)?.let { return it }
     if (tool == "dawr") return "`dawr add` is for people. Ask your user to register the device.".takeIf { firstWord(call.args) == "add" && "--help" !in call.args }
     val run = appRun(call)
     return when {
@@ -35,14 +36,24 @@ private fun setsHome(word: String) = word.startsWith("DAWR_HOME=")
 
 private fun noLease(call: ToolCall, platform: String?, hint: String = ""): String {
     val line = call.shown.joinToString(" ").replace(blanks, " ")
-    // The event log keeps this sentence. The quotes show where a secret ends, and a cut must not split one.
-    val words = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
-    val command = shorten(hideSecrets(words.replace(blanks, " ")), SHOWN_CHARS)
-    if (call.tool == "adb" && "kill-server" in call.args) return "`$command` cuts off every other agent. Do not run it."
-    val starts = call.tool == "emulator" || call.tool == "simctl" && "boot" in call.args
-    val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(line, SHOWN_CHARS)}"
+    val command = shown(call)
+    val then = if (startsDevice(call)) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(line, SHOWN_CHARS)}"
     val filter = platform?.let { " --platform $it" }.orEmpty()
     return "No lease for `$command`. Run `dawr claim$filter --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `$then`.$hint Do not work around this."
+}
+
+/** The event log keeps this. The quotes show where a secret ends, and a cut must not split one. */
+internal fun shown(call: ToolCall): String {
+    val words = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
+    return shorten(hideSecrets(words.replace(blanks, " ")), SHOWN_CHARS)
+}
+
+private fun startsDevice(call: ToolCall) = when (call.tool) {
+    "emulator", "open" -> true
+    "simctl", "mobilecli" -> "boot" in call.args
+    "android" -> "start" in call.args
+    "flutter" -> "emulators" in call.args
+    else -> false
 }
 
 /** Not a variable, which means something else in quotes. */
