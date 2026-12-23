@@ -268,8 +268,9 @@ class ExecCommandTest {
         assertEquals(Run(6, "", "dawr: stopped the command, because lease 1 was lost: taken_over, a demo\n$back\n"), run.result())
         val busy = dawr("claim", "--device", "Pixel")
         assertEquals(3, busy.code)
-        assertContains(busy.err, "android:avd:Pixel_7  held by Sam for 0s, until released\n")
-        assertContains(dawr("status").out, Regex("Sam +- +0s +until released\n"))
+        assertContains(busy.err, "android:avd:Pixel_7  held by Sam (person) for 0s, until released\n")
+        assertContains(dawr("status").out, Regex("Sam \\(person\\) +- +0s +until released\n"))
+        assertContains(dawr("list").out, Regex(" Sam \\(person\\) +-\n"))
     }
 
     @Test

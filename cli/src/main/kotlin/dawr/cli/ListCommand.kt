@@ -34,7 +34,7 @@ internal class ListCommand(
         out(if (json) devices.toJson() else text(devices))
     }
 
-    private fun holder(lease: Lease) = lease.owner + if (!lease.confirmed) " (not collected)" else if (lease.ending) " (ending)" else ""
+    private fun holder(lease: Lease) = who(lease.owner, lease.ownerKind, if (!lease.confirmed) "not collected" else if (lease.ending) "ending" else null)
 
     private fun text(devices: List<ListedDevice>): String {
         if (devices.isEmpty()) return "No devices found."

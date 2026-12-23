@@ -204,6 +204,19 @@ class CliTest {
     }
 
     @Test
+    fun `people are marked, because an agent can have the same name`() {
+        dawr("status")
+        addHeldDevice()
+        sql("UPDATE leases SET owner_kind = 'human', idle_secs = NULL", "UPDATE tickets SET owner_kind = 'human'")
+        found = { Discovery(listOf(pixel)) }
+
+        assertContains(dawr("list").out, " login-tests (person) ")
+        assertEquals("Sam (person, ending)", who("Sam", "human", "ending"))
+        assertContains(dawr("status").out, " login-tests (person) ")
+        assertContains(dawr("status").out, " api-fuzz (person) ")
+    }
+
+    @Test
     fun `list finds devices and shows who holds them`() {
         dawr("status")
         addHeldDevice()
