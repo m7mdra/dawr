@@ -36,7 +36,8 @@ class OutputFiles(val output: Path, val errors: Path)
 interface ProcessControl {
     /**
      * Starts a command with the input, output and errors of this process. Where there are sessions it gets
-     * its own, so [stop] reaches everything it starts. With [files] it reads nothing and writes there.
+     * its own, so [stop] reaches everything it starts. With [files] it reads nothing, writes there, and gets no other
+     * open file of this process.
      */
     fun start(command: List<String>, env: Map<String, String>, files: OutputFiles? = null): ProcessRef
 

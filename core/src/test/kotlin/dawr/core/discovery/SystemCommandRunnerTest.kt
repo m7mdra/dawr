@@ -4,6 +4,7 @@ import dawr.core.ProcessRef
 import dawr.core.toolControl
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
+import java.io.FileInputStream
 import java.nio.file.Files
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -153,6 +154,17 @@ class SystemCommandRunnerTest {
         val took = seconds { assertEquals("started\n", sh("sleep 4 & echo started")) }
 
         assertTrue(took < 1.5, "took $took seconds")
+    }
+
+    /** Whoever waits for such a file would wait for a server that the tool leaves behind. */
+    @Test
+    fun `a tool gets no open file of this process`() {
+        val files = List(20) { FileInputStream("/dev/null") }
+
+        val open = sh("ls /dev/fd").trim().lines()
+
+        files.forEach { it.close() }
+        assertTrue(open.size < 8, "$open")
     }
 
     @Test

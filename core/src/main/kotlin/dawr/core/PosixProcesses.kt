@@ -113,6 +113,7 @@ private object Posix {
     private const val SETSIGMASK = 8
     private const val READ_ONLY = 0
     private const val WRITE_ONLY = 1
+    private const val CLOSE_OTHER_FILES = 0x4000
 
     private val linux = System.getProperty("os.name") == "Linux"
     private val SETSID = if (linux) 0x80 else 0x400
@@ -134,6 +135,10 @@ private object Posix {
     private val filesInit by lazy { find("posix_spawn_file_actions_init", ADDRESS) }
     private val filesDestroy by lazy { find("posix_spawn_file_actions_destroy", ADDRESS) }
     private val filesOpen by lazy { find("posix_spawn_file_actions_addopen", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT) }
+    /** Linux has this instead of a flag, and older systems do not have it. */
+    private val filesCloseFrom by lazy {
+        linker.defaultLookup().find("posix_spawn_file_actions_addclosefrom_np").map { linker.downcallHandle(it, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT)) }.orElse(null)
+    }
     private val spawnp by lazy { find("posix_spawnp", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS) }
     private val waitpid by lazy { findWithErrno("waitpid", JAVA_INT, ADDRESS, JAVA_INT) }
     private val kill by lazy { find("kill", JAVA_INT, JAVA_INT) }
@@ -155,10 +160,12 @@ private object Posix {
                 filesOpen.invokeWithArguments(opened, 0, arena.allocateFrom("/dev/null"), READ_ONLY, 0)
                 filesOpen.invokeWithArguments(opened, 1, arena.allocateFrom("${files.output}"), WRITE_ONLY, 0)
                 filesOpen.invokeWithArguments(opened, 2, arena.allocateFrom("${files.errors}"), WRITE_ONLY, 0)
+                if (linux) filesCloseFrom?.invokeWithArguments(opened, 3)
             }
             // The JVM blocks some signals, and a command would inherit that.
             attrMask.invokeWithArguments(attributes, noSignals)
-            attrFlags.invokeWithArguments(attributes, (if (ownSession) SETSID or SETSIGMASK else SETSIGMASK).toShort())
+            val flags = SETSIGMASK or (if (ownSession) SETSID else 0) or (if (files != null && !linux) CLOSE_OTHER_FILES else 0)
+            attrFlags.invokeWithArguments(attributes, flags.toShort())
             val error = spawnp.invokeWithArguments(
                 pid, arena.allocateFrom(command.first()), opened, attributes, strings(arena, command), strings(arena, env),
             ) as Int
