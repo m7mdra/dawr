@@ -26,7 +26,7 @@ fun Ledger.grantQueue(answered: Set<String>, now: Long) {
 }
 
 internal fun grantQueue(db: Connection, answered: Set<String>, now: Long) = waitingTickets(db).forEach { ticket ->
-    val device = Matches(db, Json.decodeFromString<Want>(ticket.want), answered).free ?: return@forEach
+    val device = Matches(db, ticket.wants, answered).free ?: return@forEach
     val lease = db.query(
         """
         INSERT INTO leases(device_id, owner, owner_kind, purpose, granted_at, confirmed_at, last_activity, idle_secs)

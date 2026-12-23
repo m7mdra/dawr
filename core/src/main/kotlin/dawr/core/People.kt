@@ -116,7 +116,7 @@ private fun enqueuePerson(db: Connection, deviceId: String, person: String, purp
 }
 
 private fun ticketOfPerson(db: Connection, deviceId: String) =
-    waitingTickets(db).firstOrNull { it.ownerKind == "human" && Json.decodeFromString<Want>(it.want).device == deviceId }
+    waitingTickets(db).firstOrNull { it.ownerKind == "human" && it.wants.device == deviceId }
 
 private fun device(db: Connection, id: String) = devices(db).firstOrNull { it.id == id } ?: refuse("There is no device $id.")
 

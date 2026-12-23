@@ -2,7 +2,7 @@
 
 Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger.
 
-Agents can claim a device, wait for one in a queue, run commands on it and give it back. The desktop app only shows where the ledger is.
+Agents can claim a device, wait for one in a queue, run commands on it and give it back. In the desktop app you see who has what, and you can step in.
 
 ## Build and test
 
@@ -20,7 +20,7 @@ cli/build/install/dawr/bin/dawr status
 cli/build/install/dawr/bin/dawr status --json
 ```
 
-`./gradlew :app:run` opens the desktop app.
+`./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle, in `app/build/compose/binaries/main/app`. It is not signed.
 
 ## Commands
 
@@ -158,6 +158,26 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so copy the `dawr` folder to a place that stays, and run `hook-config` from there.
 - When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
+
+## The app
+
+The window shows a card for each device, the queue and the last events. The tray icon shows how many tickets wait. Closing the window leaves the app in the tray.
+
+While the app runs, it ends idle leases and hands free devices to the queue, so nothing waits for the next `dawr` command. The CLI works the same without it.
+
+These actions exist only in the app. An agent has no command for them.
+
+| Action | What it does |
+| --- | --- |
+| Claim | Gives a free device to you, for a fixed time or until you release it |
+| Queue | Puts you in the queue for a device. You get a notification when it is yours |
+| Release | Ends a lease and lets a running command finish |
+| Revoke | Ends a lease and stops its running command. The agent sees your reason |
+| Take over | Does the same and gives the device to you, before anyone who waits |
+| Out of service, Restore | Hides a free device from claims, and brings it back |
+| Front, Cancel | Moves a ticket to the front of the queue, or removes it |
+
+A command that runs longer than 2 hours is marked on its card. An installed app can open at login, under Options.
 
 ## Devices
 

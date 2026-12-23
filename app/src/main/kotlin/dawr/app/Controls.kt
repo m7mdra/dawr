@@ -1,0 +1,63 @@
+package dawr.app
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun SmallButton(text: String, color: Color = colors.ink, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick,
+        Modifier.height(28.dp),
+        shape = RoundedCornerShape(6.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
+        border = BorderStroke(1.dp, colors.line),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+    ) { Text(text, style = Type.small) }
+}
+
+/** Shows for a few seconds why something did not work. */
+@Composable
+fun Messages(messages: SnackbarHostState, modifier: Modifier = Modifier) = SnackbarHost(messages, modifier) {
+    Snackbar(Modifier.padding(12.dp)) { Text(it.visuals.message, style = Type.body, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Asks before a command of an agent is stopped. */
+@Composable
+fun ReasonDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { SmallButton(confirm, colors.warning) { onConfirm(reason.trim().ifEmpty { null }) } },
+        dismissButton = { SmallButton("Cancel", onClick = onDismiss) },
+        title = { Text(title, style = Type.heading, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(text, style = Type.body, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                OutlinedTextField(reason, { reason = it }, singleLine = true, textStyle = Type.body, label = { Text("Reason, which the agent sees", style = Type.small) })
+            }
+        },
+        shape = RoundedCornerShape(12.dp),
+    )
+}

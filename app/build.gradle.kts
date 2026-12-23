@@ -7,6 +7,12 @@ plugins {
 dependencies {
     implementation(project(":core"))
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
+
+    testImplementation(kotlin("test"))
+    testImplementation(libs.compose.ui.test)
+    testImplementation(platform(libs.junit.bom))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 compose.desktop {
@@ -17,8 +23,10 @@ compose.desktop {
         nativeDistributions {
             packageName = "Dawr"
             packageVersion = project.version.toString()
+            modules("java.sql", "jdk.unsupported")
             // macOS rejects a version that starts with 0.
             macOS.packageVersion = "1.0.0"
+            macOS.bundleID = "io.github.m7mdra.dawr"
         }
     }
 }

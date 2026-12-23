@@ -1,0 +1,127 @@
+package dawr.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dawr.core.Board
+import dawr.core.Event
+import dawr.core.Ticket
+import dawr.core.duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable () -> Unit = {}) {
+    val board = state.board
+    Column(Modifier.fillMaxSize().background(colors.background).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Dawr", color = colors.ink, style = Type.title)
+            Text(board?.summary().orEmpty(), Modifier.weight(1f), colors.muted, style = Type.body)
+            menu()
+        }
+        state.problem?.let { Notice("Cannot read the ledger: $it. Dawr tries again every few seconds.", colors.warning) }
+        if (state.warnings.isNotEmpty()) {
+            Column(Modifier.heightIn(max = 90.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(4.dp)) {
+                state.warnings.forEach { Notice(it, colors.muted) }
+            }
+        }
+        if (board == null) return@Column
+        if (board.cards.isEmpty()) NoDevices(Modifier.weight(1f)) else Cards(board, state, onAction, Modifier.weight(1f))
+        Row(Modifier.height(230.dp), Arrangement.spacedBy(12.dp)) {
+            Panel("Queue", Modifier.weight(1f)) { Queue(board, state.now, onAction) }
+            Panel("Events", Modifier.weight(1.4f)) { Events(board) }
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String, color: Color) {
+    val shape = RoundedCornerShape(8.dp)
+    Text(text, Modifier.fillMaxWidth().border(1.dp, color, shape).padding(horizontal = 12.dp, vertical = 8.dp), color, style = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun NoDevices(modifier: Modifier) = Box(modifier.fillMaxWidth(), Alignment.Center) {
+    Text("No devices yet. Connect a phone with USB debugging, or create an emulator or a simulator.", color = colors.muted, style = Type.body)
+}
+
+@Composable
+private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit, modifier: Modifier) {
+    val waitsFor = board.queue.filter { it.ownerKind == "human" }.map { it.wants.device }
+    LazyVerticalGrid(GridCells.Adaptive(320.dp), modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(board.byInterest(), key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
+    }
+}
+
+@Composable
+private fun Panel(title: String, modifier: Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.fillMaxSize().background(colors.surface, shape).border(1.dp, colors.line, shape).padding(14.dp), Arrangement.spacedBy(8.dp)) {
+        Text(title, color = colors.ink, style = Type.heading)
+        content()
+    }
+}
+
+@Composable
+private fun Queue(board: Board, now: Long, onAction: (Action) -> Unit) {
+    if (board.queue.isEmpty()) return Text("Nobody waits for a device.", color = colors.muted, style = Type.body)
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(board.queue, key = { it.id }) { TicketRow(board, it, now, onAction) }
+    }
+}
+
+@Composable
+private fun TicketRow(board: Board, ticket: Ticket, now: Long, onAction: (Action) -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            val ofPerson = ticket.ownerKind == "human"
+            Text(if (ofPerson) "You" else ticket.owner, color = if (ofPerson) colors.person else colors.ink, style = Type.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${board.describe(ticket.wants)}, waiting ${duration(now - ticket.createdAt)}", color = colors.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (ticket != board.queue.first()) SmallButton("Front") { onAction(Action.Front(ticket.id)) }
+        SmallButton("Cancel") { onAction(Action.Cancel(ticket.id)) }
+    }
+}
+
+private val clockTime = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+@Composable
+private fun Events(board: Board) {
+    if (board.events.isEmpty()) return Text("Nothing has happened yet.", color = colors.muted, style = Type.body)
+    val names = board.cards.associate { it.device.id to it.device.name }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) { items(board.events) { EventRow(it, names[it.deviceId]) } }
+}
+
+@Composable
+private fun EventRow(event: Event, device: String?) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(clockTime.format(Instant.ofEpochSecond(event.ts).atZone(ZoneId.systemDefault())), color = colors.muted, style = Type.code)
+        Text(event.typeText(), Modifier.width(110.dp), colors.ink, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(listOfNotNull(device, event.owner, event.detail).joinToString("  "), color = colors.muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
