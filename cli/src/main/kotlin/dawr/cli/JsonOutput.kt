@@ -28,8 +28,8 @@ internal fun Status.toJson(): String = json.encodeToString(
 
 internal fun List<ListedDevice>.toJson(): String = json.encodeToString(
     ListJson(
-        map { (device, lease) ->
-            ListedDeviceJson(device.id, device.kind.id, device.nativeId, device.name, device.os, device.state.id, lease?.let(::leaseJson))
+        map { (device, lease, waiting) ->
+            ListedDeviceJson(device.id, device.kind.id, device.nativeId, device.name, device.os, device.state.id, lease?.let(::leaseJson), waiting)
         },
     ),
 )
@@ -79,6 +79,7 @@ private data class ListedDeviceJson(
     val os: String?,
     val state: String,
     val lease: LeaseJson?,
+    val waiting: Int,
 )
 
 @Serializable

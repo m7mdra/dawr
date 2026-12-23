@@ -52,7 +52,7 @@ fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue:
             matches.free != null -> grant(db, matches.free, request, now)
             matches.held.isEmpty() -> ClaimResult.NoMatch(matches.devices)
             queue -> enqueue(db, request, now, ask, matches.held).also { if (ask != null) updateNews(db) }
-            else -> ClaimResult.Busy(matches.held)
+            else -> ClaimResult.Busy(waitingPerDevice(db).let { waiting -> matches.held.map { it.copy(waiting = waiting[it.device.id] ?: 0) } })
         }
     }
 }
@@ -90,6 +90,12 @@ private fun fitting(candidates: List<Candidate>, want: Want): List<Candidate> {
     fitting.firstOrNull { it.device.id == text }?.let { return listOf(it) }
     val exact = fitting.filter { with(it.device) { listOf(id, name, nativeId) }.any { full -> full.equals(text, ignoreCase = true) } }
     return exact.ifEmpty { fitting.filter { with(it.device) { listOf(id, name) }.any { full -> full.contains(text, ignoreCase = true) } } }
+}
+
+/** The number of tickets that wait for each device, without the devices that nobody waits for. */
+internal fun waitingPerDevice(db: Connection): Map<String, Int> {
+    val candidates = candidates(db)
+    return waitingTickets(db).flatMap { fitting(candidates, it.wants) }.groupingBy { it.device.id }.eachCount()
 }
 
 private fun grant(db: Connection, device: Device, request: ClaimRequest, now: Long): ClaimResult.Granted {

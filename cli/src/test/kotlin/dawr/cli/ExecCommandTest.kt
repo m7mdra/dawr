@@ -276,7 +276,7 @@ class ExecCommandTest {
         assertEquals("Released lease 1. android:avd:Pixel_7 is free when the running command has finished.\n", dawr("release", lease).out)
 
         assertEquals("ending", leaseState())
-        assertContains(dawr("list").out, Regex("Pixel_7 .* tests \\(ending\\)\n"))
+        assertContains(dawr("list").out, Regex("Pixel_7 .* tests \\(ending\\) +-\n"))
         val busy = dawr("claim", "--device", "Pixel")
         assertEquals(3, busy.code)
         assertContains(busy.err, "ending, and free when the running command of tests has finished\n")

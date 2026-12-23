@@ -60,7 +60,8 @@ data class Discovery(
     val unanswered: Set<String> = emptySet(),
 )
 
-data class ListedDevice(val device: Device, val lease: Lease?)
+/** [waiting] is the number of tickets that wait for this device. One that fits several devices counts for each of them. */
+data class ListedDevice(val device: Device, val lease: Lease?, val waiting: Int = 0)
 
 /**
  * An active lease. The secret suffix is never part of it. [confirmed] is false until the ticket that got it collects it.

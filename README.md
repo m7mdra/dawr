@@ -48,7 +48,7 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 
 | Command | What it does |
 | --- | --- |
-| `dawr list` | Finds the devices, then lists them with their state and holder |
+| `dawr list` | Finds the devices, then lists them with their state, their holder and how many wait for them |
 | `dawr status` | Shows devices, leases, the queue, open requests and the last events from the ledger |
 | `dawr claim` | Takes a free device and prints its lease |
 | `dawr wait --ticket TICKET` | Waits until a queue ticket has a device, then prints the lease |
@@ -135,7 +135,7 @@ It returns when Android or iOS has started, and exits 5 when that takes longer t
 
 ## Queue
 
-When every match is held, an agent can wait for its turn:
+When every match is held, `dawr claim` exits 3 and says who holds each device and how many already wait for it. An agent can pick another device, or wait for its turn:
 
 ```sh
 dawr claim --platform android --wait
@@ -187,6 +187,7 @@ Never run adb, emulator, xcrun simctl, xcodebuild -destination, flutter run/test
 on a device, react-native run-*, expo run:*, or gradle connected*/install*
 tasks directly.
 1. dawr claim ...   (add --queue if busy, then run `dawr wait --ticket N` in the background)
+   A busy answer shows how many wait already. If that is too many, claim another device.
    If the device is shut down, run: dawr boot <lease>
 2. Run every device command as: dawr exec <lease> -- <cmd>
    Run long commands, such as test suites, in the background.

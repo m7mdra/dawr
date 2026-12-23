@@ -171,11 +171,11 @@ class AcceptanceTest {
         assertEquals(0, code, first)
         assertEquals(
             """
-            ID                                        NAME           OS          STATE     LEASE  HOLDER
-            android:PHONE0001                         SM-G991B       Android 14  online    -      -
-            android:avd:Pixel_7                       Pixel_7        Android 16  online    -      -
-            android:avd:Tablet                        Tablet         -           shutdown  -      -
-            ios:$simulator  iPhone 17 Pro  iOS 27.3    online    -      -
+            ID                                        NAME           OS          STATE     LEASE  HOLDER  WAITING
+            android:PHONE0001                         SM-G991B       Android 14  online    -      -       -
+            android:avd:Pixel_7                       Pixel_7        Android 16  online    -      -       -
+            android:avd:Tablet                        Tablet         -           shutdown  -      -       -
+            ios:$simulator  iPhone 17 Pro  iOS 27.3    online    -      -       -
 
             """.trimIndent(),
             first,
