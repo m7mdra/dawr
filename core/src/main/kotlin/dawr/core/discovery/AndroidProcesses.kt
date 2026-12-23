@@ -14,7 +14,7 @@ internal class AndroidProcesses private constructor(private val processes: List<
 
     /** What `adb shell` started within the last [age]. */
     fun startedWithin(age: Duration): Leftovers? {
-        val young = processes.filter { it.age <= age }
+        val young = processes.filter { it.age <= age + ROUNDED_UP }
         val left = young.filter { it.user == "shell" && it.name !in system }
         val apps = tests.filter { test -> young.any { it.pid in test.pids } }.map { it.app }.distinct()
         if (left.isEmpty() && apps.isEmpty()) return null
@@ -23,6 +23,9 @@ internal class AndroidProcesses private constructor(private val processes: List<
     }
 
     companion object {
+        /** `ps` subtracts whole seconds, so an age can be this much too high. */
+        private val ROUNDED_UP = Duration.ofSeconds(1)
+
         const val QUESTION = "echo $$; ps -A -o PID,PPID,USER,ETIME,NAME; dumpsys activity processes | grep -A 20 'Instrumentation #'; true"
 
         /** The shell user also runs these two parts of Android. */

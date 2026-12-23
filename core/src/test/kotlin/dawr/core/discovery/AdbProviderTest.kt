@@ -383,6 +383,13 @@ class AdbProviderTest {
     }
 
     @Test
+    fun `an age can be a second too high`() {
+        val running = processes("  602   500 shell           01:42 sleep", "  610   500 shell           01:41 app_process", "  611   500 shell           01:40 sh")
+
+        assertEquals(listOf("app_process", "sh") to "kill -9 610 611; true", clear(running))
+    }
+
+    @Test
     fun `a test goes on without its shell, so its app is stopped`() {
         val started = arrayOf("  800   300 u0_a216         00:30 app.one", "  801   300 u0_a216         00:29 app.one:remote")
 
