@@ -17,7 +17,7 @@ internal class ShellCommand(val words: List<String>, private val source: ShellCo
     }
 
     /** What `$(...)` stands for with this command in it: its output, or the tool that it looks up, as in `which adb`. */
-    val result: String? get() = output ?: program.lastOrNull()?.takeIf { looksUp() } ?: program.drop(1).lastOrNull { !startsTool() && deviceTool(toolName(it)) != null }
+    val result: String? get() = output ?: program.lastOrNull()?.takeIf { looksUp() } ?: program.drop(1).lastOrNull { !startsTool() && isDeviceTool(toolName(it)) }
 
     private fun startsTool() = toolName(program.first()).let { it in launchers || isWrapper(it) }
 

@@ -223,6 +223,9 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 - It also checks the tools of [mobile-mcp](https://github.com/mobile-next/mobile-mcp), and lets them use a device only when the agent that calls them has its lease. It learns that from the last command with the lease id, so run `dawr renew LEASE` once after the claim. Each call counts as use of the device, and the event log keeps which tools a lease has used, without what they typed. Phones that mobile-mcp rents in its cloud are not in Dawr, so the guard blocks them.
 - Tools of other MCP servers pass.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
+- It knows the tools of the Android SDK and Xcode, Gradle, Flutter, React Native, Expo, Capacitor, Ionic, Cordova, NativeScript, .NET, Cargo and Tauri. It also knows `maestro`, `patrol`, `detox`, `scrcpy`, `frida`, `objection`, `idb`, `ios-deploy`, go-ios, `pymobiledevice3`, `tidevice`, `mobilecli` and `agent-device`. Help texts, lists and plain builds pass.
+- Tools that often run without a device pass, such as `fastlane`, `appium` and `pytest`. Run them with `dawr exec` when they use one.
+- `adb kill-server`, and `killall` or `pkill` of adb, an emulator, a simulator or their services, stop the work of every agent. They are blocked with a lease as well.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so use the command of an installed app, or copy the `dawr` folder to a place that stays.
 - When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command and every tool of mobile-mcp until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
 

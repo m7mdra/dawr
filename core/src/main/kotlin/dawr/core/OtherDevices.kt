@@ -10,6 +10,7 @@ fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): Str
 
 /** Tools that take any device when nothing names one. */
 private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
+    cutsOffEveryone(call)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     val run = appRun(call) ?: return null
     val device = optionValue(appOptions(call), appDeviceOptions)
