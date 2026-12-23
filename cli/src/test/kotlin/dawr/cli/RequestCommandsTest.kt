@@ -393,7 +393,7 @@ class RequestCommandsTest {
         repeat(2) { hook("adb -s x shell input text 7-k3f9x2mq", agent = "a1") }
 
         assertEquals(
-            listOf("login-tests|No lease for `adb -s x shell input text 7-***`, in shop-app", "-|No lease for `adb install app.apk`, in shop-app"),
+            listOf("login-tests|No lease for `adb -s x shell input text ***`, in shop-app", "-|No lease for `adb install app.apk`, in shop-app"),
             sql("SELECT coalesce(owner, '-') || '|' || detail FROM events WHERE type = 'blocked' ORDER BY id DESC"),
         )
     }
@@ -409,6 +409,23 @@ class RequestCommandsTest {
         assertEquals(31, details.size)
         assertEquals(emptyList(), details.filter { Regex("1-[a-z0-9]").containsMatchIn(it) })
         assertContains(hook("adb -s x shell echo $key").third, "then `dawr exec LEASE -- adb -s x shell echo $key`")
+    }
+
+    @Test
+    fun `no part of a password is recorded, however a blocked command quotes it`() {
+        hold("login-tests")
+        listOf(
+            """adb shell input text 'P@ss;hunter2'""",
+            """adb shell am start --es password 'my hunter2'""",
+            """adb shell login --password='two hunter2'""",
+            """adb shell login --password 'it'\''s hunter2'""",
+            """adb shell 'login --password my\ hunter2 --user sam'""",
+            """adb shell input text "it's hunter2"""",
+        ).forEach { command -> assertEquals(2, hook(command.replace("\\", "\\\\").replace("\"", "\\\"")).first, command) }
+
+        val details = sql("SELECT detail FROM events WHERE type = 'blocked'")
+        assertEquals(6, details.size)
+        assertEquals(emptyList(), details.filter { "hunter2" in it || "***" !in it })
     }
 
     @Test

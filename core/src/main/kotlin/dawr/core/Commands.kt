@@ -140,11 +140,7 @@ private fun touch(db: Connection, leaseId: Long, now: Long) =
 
 private const val LOGGED_CHARS = 500
 private const val SHOWN_CHARS = 100
-private val secret = Regex("(?<!\\d)(\\d+)-[a-z0-9]{8}(?![a-z0-9])")
 
-/** Without the secrets of leases and tickets, because every agent can read the events. */
 internal fun forLog(line: String) = shorten(hideSecrets(line), LOGGED_CHARS)
-
-internal fun hideSecrets(line: String) = secret.replace(line, "$1-***")
 
 internal fun shorten(line: String, length: Int) = if (line.length > length) line.take(length) + "..." else line
