@@ -421,10 +421,19 @@ class RequestCommandsTest {
             """adb shell login --password 'it'\''s hunter2'""",
             """adb shell 'login --password my\ hunter2 --user sam'""",
             """adb shell input text "it's hunter2"""",
-        ).forEach { command -> assertEquals(2, hook(command.replace("\\", "\\\\").replace("\"", "\\\"")).first, command) }
+            """adb shell curl -u 'sam:two hunter2' https://a.b""",
+            """adb shell PASS='two hunter2' run""",
+            """npx expo start --android --token 'two hunter2'""",
+            """adb shell "curl -u 'sam:two hunter2' x"""",
+            """adb shell "curl --user 'sam:hunter2' x"""",
+            """adb shell "curl -u sam:two\ hunter2 x"""",
+            """adb shell curl -u'sam:two hunter2' x""",
+            """adb shell "# don't stop${'\n'}login --password 'two hunter2'"""",
+            """adb shell 'R="$(login --password "two hunter2" x)"'""",
+        ).forEach { command -> assertEquals(2, hook(command.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")).first, command) }
 
         val details = sql("SELECT detail FROM events WHERE type = 'blocked'")
-        assertEquals(6, details.size)
+        assertEquals(15, details.size)
         assertEquals(emptyList(), details.filter { "hunter2" in it || "***" !in it })
     }
 

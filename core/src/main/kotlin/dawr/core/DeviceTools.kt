@@ -110,4 +110,4 @@ internal fun howToName(call: ToolCall) =
     (if (call.tool == "npm") "after `--` " else "") + "with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS."
 
 internal fun cannotName(call: ToolCall, run: AppRun) =
-    "`${call.shown.joinToString(" ")}` opens the app on a device that you cannot choose. Use `expo run:${run.platform} --device \"{device}\"` with `dawr exec`."
+    "`${shown(call)}` opens the app on a device that you cannot choose. Use `expo run:${run.platform} --device \"{device}\"` with `dawr exec`."
