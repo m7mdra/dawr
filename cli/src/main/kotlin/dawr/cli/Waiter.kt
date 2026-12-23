@@ -1,6 +1,8 @@
 package dawr.cli
 
+import com.github.ajalt.clikt.core.CliktError
 import dawr.core.DeviceProvider
+import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.LookBlockedException
@@ -28,20 +30,29 @@ internal class Waiter(
 ) {
     /**
      * Returns [Turn.Waiting] only when the [timeout] has passed. It finishes a look that it runs, even if that takes longer.
-     * The lease ends when the process [boundPid] is gone.
+     * The lease ends when the process [boundPid] is gone. A no of the holder ends the wait, so the agent can decide what to
+     * do. One that is older than this wait does not, unless the same command has [asked].
      */
-    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null, boundPid: Long? = null): Turn =
-        Looks().use { wait(ledger, ticket, timeout, boundPid, it) }
+    fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration? = null, boundPid: Long? = null, asked: Boolean = false): Turn =
+        Looks().use { wait(ledger, ticket, timeout, boundPid, asked, it) }
 
-    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, boundPid: Long?, looks: Looks): Turn {
+    private fun wait(ledger: Ledger, ticket: HolderKey, timeout: Duration?, boundPid: Long?, asked: Boolean, looks: Looks): Turn {
         val start = System.nanoTime()
         val pid = ProcessHandle.current().pid()
         var leases: Set<Long>? = null
         var answer: String? = null
+        var knownNo = false
         while (true) {
             val turn = when (val turn = ledger.checkIn(ticket, pid, now(), boundPid)) {
                 is Turn.Granted -> return turn
                 is Turn.Waiting -> turn
+            }
+            val no = turn.request?.declined
+            if (leases == null) knownNo = no != null && !asked
+            if (no != null && !knownNo) {
+                // The device can still have come at the last moment.
+                return ledger.stopWaiting(ticket, now(), boundPid) as? Turn.Granted
+                    ?: throw CliktError(afterNo(no, ticket), statusCode = ExitCode.WAIT_TIMED_OUT.code)
             }
             turn.request?.answer()?.takeIf { it != answer }?.let {
                 answer = it

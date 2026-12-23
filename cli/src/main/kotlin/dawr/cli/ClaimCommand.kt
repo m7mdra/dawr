@@ -100,7 +100,7 @@ internal class ClaimCommand(
 
     private fun waitFor(ledger: Ledger, queued: ClaimResult.Queued): ClaimResult.Granted {
         err("dawr: waiting with ticket ${queued.ticket} at position ${queued.position}")
-        return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid) } as Turn.Granted).lease
+        return (asHolder { waiter.wait(ledger, queued.ticket, boundPid = boundPid, asked = ask != null) } as Turn.Granted).lease
     }
 
     private fun now() = clock.instant().epochSecond

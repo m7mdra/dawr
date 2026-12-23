@@ -1,5 +1,6 @@
 package dawr.cli
 
+import dawr.core.GRACE_SECS
 import dawr.core.HolderKey
 import dawr.core.Request
 import dawr.core.TakenOver
@@ -18,6 +19,14 @@ internal fun Request.answer(): String? = when {
     seen -> "holder has seen the request"
     else -> null
 }
+
+/** What the one who asked can do after a no with this [message]. */
+internal fun afterNo(message: String, ticket: HolderKey) = """
+    holder declined: $message
+    Ticket ${ticket.id} keeps its place for ${exactDuration(GRACE_SECS)}.
+      keep waiting: dawr wait --ticket $ticket
+      another device: dawr cancel $ticket, then pick one from `dawr list`
+""".trimIndent()
 
 /** How an agent asks a person for the device that it lost. */
 internal fun TakenOver.toText(key: HolderKey) = "ask for it back: dawr claim --device $deviceId --wait --ask \"REASON\" --back $key"
