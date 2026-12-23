@@ -109,6 +109,23 @@ class RequestsTest {
     }
 
     @Test
+    fun `a no is also for the one who could not ask because of another request`() = withLedger { ledger ->
+        val key = ledger.hold()
+        ledger.ask("first")
+        val second = ledger.ask("second", now = 106).ticket
+        val quiet = assertIs<ClaimResult.Queued>(ledger.claim("quiet")).ticket
+        assertEquals("not_asked: second: first has already asked for this device", ledger.status().events.first { it.type == "not_asked" }.let { "${it.type}: ${it.owner}: ${it.detail}" })
+        assertNull(ledger.waiting(second).request)
+
+        ledger.decline(key, "ten more minutes", now = 109)
+
+        assertEquals("ten more minutes", ledger.waiting(second).request?.declined)
+        assertNull(ledger.waiting(quiet).request)
+        ledger.release(key, now = 111)
+        assertNull(ledger.waiting(second).request)
+    }
+
+    @Test
     fun `a request ends when the one who asked leaves, and then someone else can ask`() = withLedger { ledger ->
         val key = ledger.hold()
         val asked = ledger.ask("first")

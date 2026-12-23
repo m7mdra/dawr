@@ -12,7 +12,8 @@ sealed interface Turn {
     /**
      * [first] is true when no earlier ticket has a running wait, so this one keeps looking for devices.
      * [leases] are the active leases. When one of them ends, a device may be free. [request] is what this ticket has asked
-     * the holder, with the answer. [fresh] is true when nobody has waited for this ticket before.
+     * the holder, with the answer, or a no to somebody else that also counts for it. [fresh] is true when nobody has waited
+     * for this ticket before.
      */
     class Waiting(val position: Int, val first: Boolean, val leases: Set<Long>, val request: Request?, val fresh: Boolean) : Turn
 }
