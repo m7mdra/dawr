@@ -393,7 +393,7 @@ class RequestCommandsTest {
         repeat(2) { hook("adb -s x shell input text 7-k3f9x2mq", agent = "a1") }
 
         assertEquals(
-            listOf("login-tests|No lease for `adb -s x shell input text 7-***`, in shop-app", "-|No lease for `adb install app.apk`, in shop-app"),
+            listOf("login-tests|No lease for `adb -s x shell input text ***`, in shop-app", "-|No lease for `adb install app.apk`, in shop-app"),
             sql("SELECT coalesce(owner, '-') || '|' || detail FROM events WHERE type = 'blocked' ORDER BY id DESC"),
         )
     }
