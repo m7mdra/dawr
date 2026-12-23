@@ -44,8 +44,8 @@ private fun noLease(call: ToolCall, platform: String?, hint: String = ""): Strin
 
 /** The event log keeps this. The quotes show where a secret ends, and a cut must not split one. */
 internal fun shown(call: ToolCall): String {
-    val words = hideInWords(call.shown).joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
-    return shorten(hideSecrets(words.replace(blanks, " ")), SHOWN_CHARS)
+    val words = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
+    return shorten(hideSecrets(words).replace(blanks, " "), SHOWN_CHARS)
 }
 
 private fun startsDevice(call: ToolCall) = when (call.tool) {

@@ -217,6 +217,7 @@ class ExecCommandTest {
         listOf("sam:hunter2", "sam:two hunter2", "sam:it hunter2").forEach { login ->
             assertEquals(0, exec(*sh("true curl -u '$login' x")).code)
             assertEquals(0, exec(*sh("true"), "curl", "--user", login).code)
+            assertEquals(0, exec(*sh("# don't stop\ntrue login --password '$login'")).code)
         }
 
         val events = dawr("status", "--json").out
