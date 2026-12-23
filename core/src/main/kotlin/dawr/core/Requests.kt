@@ -25,7 +25,7 @@ data class AgentRef(val session: String, val agent: String?)
 /** The longest reason and the longest message. */
 const val MAX_REQUEST_TEXT = 500
 
-/** Part of a claim. [lost] is a lease that a person took over: its agent goes in front, see [putInFrontOfAgents]. */
+/** Part of a claim. [lost] is a lease that a person took over: its agent goes in front as long as the person has the device. */
 class Ask(val reason: String, val lost: HolderKey? = null)
 
 class AmbiguousAskException(message: String) : Exception(message)
@@ -37,22 +37,29 @@ class NotTakenOverException(message: String) : Exception(message)
 /** Why the holder was not asked. [declined] is the message of a holder who has already said no to somebody. */
 class NotAsked(val reason: String, val declined: String? = null)
 
-/** Asks the holder of the one device that the ticket waits for. Null when the holder is asked. */
-internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevice>, now: Long): NotAsked? {
+/** What came of an [Ask]. [notAsked] is null when the holder is asked. [late] is true when the lost lease gave no priority any more. */
+internal class Asked(val notAsked: NotAsked?, val late: Boolean)
+
+/** Asks the holder of the one device that the ticket waits for. */
+internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevice>, now: Long): Asked {
     val (device, holder) = held.singleOrNull()
         ?: throw AmbiguousAskException("A request goes to one holder, and these devices fit: ${held.joinToString(", ") { it.device.id }}.")
     val lease = checkNotNull(holder)
-    if (ask.lost != null) putInFrontOfAgents(db, ticket, ask.lost, device)
+    val late = ask.lost != null && !putInFrontOfAgents(db, ticket, ask.lost, device)
+    return Asked(ask(db, ask.reason, ticket, device, lease, now), late)
+}
+
+private fun ask(db: Connection, reason: String, ticket: Ticket, device: Device, lease: Lease, now: Long): NotAsked? {
     val earlier = requests(db, "r.lease_id = ? AND (r.declined_at IS NOT NULL OR t.status = 'waiting')", lease.id).firstOrNull()
     if (lease.ending) return NotAsked("the lease of ${lease.owner} is already ending")
     if (earlier?.declined != null) return NotAsked("the holder has already declined: ${earlier.declined}", earlier.declined)
     if (earlier != null) {
-        val reason = "${earlier.owner} has already asked for this device"
-        db.record(Event(now, NOT_ASKED, device.id, lease.id, ticket.id, ticket.owner, reason))
-        return NotAsked(reason)
+        val why = "${earlier.owner} has already asked for this device"
+        db.record(Event(now, NOT_ASKED, device.id, lease.id, ticket.id, ticket.owner, why))
+        return NotAsked(why)
     }
-    db.execute("INSERT INTO requests(lease_id, ticket_id, reason, asked_at) VALUES (?, ?, ?, ?)", lease.id, ticket.id, ask.reason, now)
-    db.record(Event(now, "asked", device.id, lease.id, ticket.id, ticket.owner, ask.reason))
+    db.execute("INSERT INTO requests(lease_id, ticket_id, reason, asked_at) VALUES (?, ?, ?, ?)", lease.id, ticket.id, reason, now)
+    db.record(Event(now, "asked", device.id, lease.id, ticket.id, ticket.owner, reason))
     return null
 }
 
@@ -73,11 +80,16 @@ internal fun takenOver(db: Connection, leaseId: Long): TakenOver? {
     return if (stillTaken) TakenOver(leaseId, deviceId) else null
 }
 
-private fun putInFrontOfAgents(db: Connection, ticket: Ticket, lost: HolderKey, device: Device) {
-    val hash = db.query("SELECT token_hash FROM leases WHERE id = ?", lost.id) { it.getString("token_hash") }.ifEmpty { throw UnknownLeaseException("There is no lease ${lost.id}.") }
-    lost.check("lease", hash.single())
-    if (takenOver(db, lost.id)?.deviceId != device.id) throw NotTakenOverException("Lease ${lost.id} is not one that a person took over and still has.")
+/** Returns false and changes nothing when the person has given the device back since. */
+private fun putInFrontOfAgents(db: Connection, ticket: Ticket, lost: HolderKey, device: Device): Boolean {
+    val (hash, fits) = db.query("SELECT token_hash, device_id = ? AND end_reason = 'taken_over' AS fits FROM leases WHERE id = ?", device.id, lost.id) {
+        it.getString("token_hash") to it.getBoolean("fits")
+    }.firstOrNull() ?: throw UnknownLeaseException("There is no lease ${lost.id}.")
+    lost.check("lease", hash)
+    if (!fits) throw NotTakenOverException("Lease ${lost.id} is not one that a person took over on ${device.id}.")
+    if (takenOver(db, lost.id) == null) return false
     putInFrontOfAgents(db, ticket.id)
+    return true
 }
 
 /** People stay in front, and so does every agent that a person moved there. */

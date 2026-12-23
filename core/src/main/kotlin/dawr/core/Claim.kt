@@ -30,8 +30,11 @@ sealed interface ClaimResult {
     /** [key] exists only here. The ledger keeps a hash of its secret. */
     class Granted(val key: HolderKey, val device: Device, val idleSecs: Long) : ClaimResult
 
-    /** [ticket] exists only here, like the key of a lease. [notAsked] says why a claim with an [Ask] did not ask the holder. */
-    class Queued(val ticket: HolderKey, val position: Int, val notAsked: NotAsked? = null) : ClaimResult
+    /**
+     * [ticket] exists only here, like the key of a lease. [notAsked] says why a claim with an [Ask] did not ask the holder.
+     * [late] is true when the person who took the lost lease over has given the device back since, so the ticket has no priority.
+     */
+    class Queued(val ticket: HolderKey, val position: Int, val notAsked: NotAsked? = null, val late: Boolean = false) : ClaimResult
 
     class Busy(val held: List<ListedDevice>) : ClaimResult
 

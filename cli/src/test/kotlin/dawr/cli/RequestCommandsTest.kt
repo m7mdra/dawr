@@ -388,6 +388,11 @@ class RequestCommandsTest {
         assertEquals("position: 1", asked.out.lines()[1])
         assertContains(dawr("wait", "--ticket", other, "--timeout", "1s").err, "position 2")
         assertEquals(64, claim("holder", "Tablet", "--queue", "--back", lease).code)
+
+        sql("UPDATE leases SET ended_at = 2, end_reason = 'released' WHERE id = 2")
+        val late = claim("holder", "Pixel_7", "--queue", "--ask", "one more test", "--back", lease)
+        assertEquals(0, late.code)
+        assertContains(late.err, "dawr: the person has given that device back since, so this request has no priority\n")
     }
 
     private fun sql(vararg statements: String): List<String> =
