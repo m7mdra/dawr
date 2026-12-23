@@ -12,6 +12,7 @@ fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): Str
 private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
     cutsOffEveryone(call)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
+    if (call.tool == "android") return avdChoice(call.args, mine, known)
     val run = appRun(call) ?: return null
     val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
@@ -32,13 +33,28 @@ private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device
     }
 }
 
+/** The Android CLI also takes the name of an AVD. That can be an ordinary word, so only the places that name a device count. */
+private fun avdChoice(args: List<String>, mine: Device, known: List<Device>): String? {
+    val words = androidWords(args)
+    val name = when {
+        words.firstOrNull() != "emulator" -> optionValue(args, setOf("--device"))
+        words.getOrNull(1) in setOf("start", "stop", "remove") -> words.getOrNull(2)
+        else -> null
+    }
+    // Not the name of the device, because a phone can be called like an AVD.
+    if (name == null || name == mine.id.removePrefix("android:avd:")) return null
+    return known.firstOrNull { it.kind == DeviceKind.ANDROID_EMU && it.id != mine.id && it.name.equals(name, ignoreCase = true) }?.let { notCovered(name, it) }
+}
+
 private fun namedDevice(command: List<String>, mine: Device, known: List<Device>): String? {
     val others = known.filter { it.id != mine.id }
         .flatMap { device -> listOfNotNull(device.id, device.nativeId.takeIf { isAddress(device) }).map { it to device } }
         .filterNot { (text, _) -> text.equals(mine.nativeId, ignoreCase = true) }
     return others.firstOrNull { (text, _) -> command.any { names(it, text) } }
-        ?.let { (text, device) -> "$text is ${device.id}, which this lease does not cover." }
+        ?.let { (text, device) -> notCovered(text, device) }
 }
+
+private fun notCovered(name: String, device: Device) = "$name is ${device.id}, which this lease does not cover."
 
 /** The native id of a stopped AVD is its name, and a computer has any text. Both can be ordinary words. */
 private fun isAddress(device: Device) = when (device.kind) {

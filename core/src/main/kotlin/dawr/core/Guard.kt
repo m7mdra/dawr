@@ -51,7 +51,7 @@ internal fun shown(call: ToolCall): String {
 private fun startsDevice(call: ToolCall) = when (call.tool) {
     "emulator", "open" -> true
     "simctl", "mobilecli" -> "boot" in call.args
-    "android" -> "start" in call.args
+    "android" -> androidWords(call.args).take(2) == listOf("emulator", "start")
     "flutter" -> "emulators" in call.args
     else -> false
 }

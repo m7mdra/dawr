@@ -143,6 +143,41 @@ class OtherDevicesTest {
     }
 
     @Test
+    fun `the Android CLI may not name another AVD`() {
+        assertEquals("test is android:avd:test, which this lease does not cover.", check("android", "emulator", "stop", "test"))
+        listOf(
+            arrayOf("android", "emulator", "stop", "Old"),
+            arrayOf("android", "emulator", "start", "--cold", "test"),
+            arrayOf("android", "emulator", "remove", "--force", "test"),
+            arrayOf("android", "--sdk", "/sdk", "emulator", "stop", "test"),
+            arrayOf("android", "device", "hub", "--device=test"),
+            arrayOf("android", "device", "hub", "--device", "TEST"),
+            arrayOf("sh", "-c", "cd app && android emulator stop test"),
+        ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
+
+        listOf(
+            arrayOf("android"),
+            arrayOf("android", "emulator"),
+            arrayOf("android", "emulator", "list"),
+            arrayOf("android", "emulator", "stop"),
+            arrayOf("android", "emulator", "stop", "Pixel_7"),
+            arrayOf("android", "emulator", "stop", "emulator-5554"),
+            arrayOf("android", "emulator", "create", "test"),
+            arrayOf("android", "device", "hub", "--device=Pixel_7"),
+            arrayOf("android", "device", "hub", "--device=emulator-5554"),
+            arrayOf("android", "input", "text", "test", "id=test"),
+            arrayOf("android", "docs", "search", "test"),
+        ).forEach { assertNull(check(*it), it.joinToString(" ")) }
+    }
+
+    @Test
+    fun `an AVD with the name of the leased phone is still another device`() {
+        val phone = Device("android:PHONE0003", ANDROID_REAL, "PHONE0003", "Pixel_7", null, ONLINE)
+
+        assertNotNull(otherDeviceIn(listOf("android", "emulator", "stop", "Pixel_7"), phone, known + phone))
+    }
+
+    @Test
     fun `everything else passes`() {
         listOf(
             arrayOf("adb", "install", "-d", "-t", "app.apk"),
