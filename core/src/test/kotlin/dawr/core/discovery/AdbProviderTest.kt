@@ -371,6 +371,7 @@ class AdbProviderTest {
             "  500     1 shell        17:34:22 adbd",
             "  520     1 u0_a163         00:05 com.example.app",
             "  530   300 shell           00:05 com.android.shell",
+            "  540   500 shell           00:07 abb",
             "  600   500 shell      1-00:00:20 app_process",
             "  601   500 shell           02:10 sh",
             "  610   500 shell           01:35 app_process",
