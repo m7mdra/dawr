@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -23,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,12 +39,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable () -> Unit = {}) {
+fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, layout: PanelLayout = remember { PanelLayout() }, menu: @Composable () -> Unit = {}) {
     val board = state.board
     Column(Modifier.fillMaxSize().background(colors.background).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Dawr", color = colors.ink, style = Type.title)
             Text(board?.summary().orEmpty(), Modifier.weight(1f), colors.muted, style = Type.body)
+            if (board != null) SmallButton(if (layout.shown) "Hide queue and events" else "Show queue and events") { layout.shown = !layout.shown }
             menu()
         }
         state.problem?.let { Notice("Cannot read the ledger: $it. Dawr tries again every few seconds.", colors.warning) }
@@ -54,11 +55,13 @@ fun DeskScreen(state: DeskState, onAction: (Action) -> Unit, menu: @Composable (
             }
         }
         if (board == null) return@Column
-        if (board.cards.isEmpty()) NoDevices(Modifier.weight(1f)) else Cards(board, state, onAction, Modifier.weight(1f))
-        Row(Modifier.height(230.dp), Arrangement.spacedBy(12.dp)) {
-            Panel("Queue", Modifier.weight(1f)) { Queue(board, state.now, onAction) }
-            Panel("Events", Modifier.weight(1.4f)) { Events(board) }
-        }
+        Panels(
+            layout,
+            Modifier.weight(1f),
+            devices = { if (board.cards.isEmpty()) NoDevices() else Cards(board, state, onAction) },
+            queue = { Panel("Queue") { Queue(board, state.now, onAction) } },
+            events = { Panel("Events") { Events(board) } },
+        )
     }
 }
 
@@ -69,14 +72,14 @@ private fun Notice(text: String, color: Color) {
 }
 
 @Composable
-private fun NoDevices(modifier: Modifier) = Box(modifier.fillMaxWidth(), Alignment.Center) {
+private fun NoDevices() = Box(Modifier.fillMaxSize(), Alignment.Center) {
     Text("No devices yet. Connect a phone with USB debugging, or create an emulator or a simulator.", color = colors.muted, style = Type.body)
 }
 
 @Composable
-private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit, modifier: Modifier) {
+private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit) {
     val waitsFor = board.queue.filter { it.ownerKind == "human" }.map { it.wants.device }
-    LazyVerticalGrid(GridCells.Adaptive(320.dp), modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(320.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         board.sections().forEach { section ->
             item(section.title, span = { GridItemSpan(maxLineSpan) }) { SectionTitle(section) }
             items(section.cards, key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
@@ -91,9 +94,9 @@ private fun SectionTitle(section: Section) = Row(verticalAlignment = Alignment.C
 }
 
 @Composable
-private fun Panel(title: String, modifier: Modifier, content: @Composable () -> Unit) {
+private fun Panel(title: String, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
-    Column(modifier.fillMaxSize().background(colors.surface, shape).border(1.dp, colors.line, shape).padding(14.dp), Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().background(colors.surface, shape).border(1.dp, colors.line, shape).padding(14.dp), Arrangement.spacedBy(8.dp)) {
         Text(title, color = colors.ink, style = Type.heading)
         content()
     }
