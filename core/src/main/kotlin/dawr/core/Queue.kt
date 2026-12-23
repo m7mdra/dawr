@@ -51,8 +51,8 @@ internal fun enqueue(db: Connection, request: ClaimRequest, now: Long, ask: Ask?
         request.owner, request.purpose, Json.encodeToString(request.want), request.idleSecs, now, HolderKey.hash(secret),
     ) { it.getLong("id") }.single()
     db.record(Event(now, "queued", ticketId = id, owner = request.owner, detail = request.purpose))
-    val notAsked = ask?.let { ask(db, it, waitingTickets(db).first { ticket -> ticket.id == id }, held, now) }
-    return ClaimResult.Queued(HolderKey(id, secret), position(db, id), notAsked)
+    val asked = ask?.let { ask(db, it, waitingTickets(db).first { ticket -> ticket.id == id }, held, now) }
+    return ClaimResult.Queued(HolderKey(id, secret), position(db, id), asked?.notAsked, asked?.late ?: false)
 }
 
 /** Collects the lease of a ticket whose turn has come, bound to [boundPid]. Otherwise notes that the process [pid] waits for it. */

@@ -264,6 +264,22 @@ class RequestsTest {
     }
 
     @Test
+    fun `asking back is a normal request once the person has given the device back`() = withLedger { ledger ->
+        val lost = ledger.hold("agent")
+        ledger.takeOver(lost.id, "Sam", null, both, now = 101)
+        ledger.releaseAsPerson(ledger.status().leases.single().id, now = 102)
+        val again = ledger.claimAsPerson("android:P", "Sam", null, null, both, now = 103)
+        ledger.claim("other")
+
+        val late = ledger.ask("agent", lost = lost, now = 104)
+
+        assertEquals(Triple(true, null, 2), Triple(late.late, late.notAsked, late.position))
+        assertEquals("agent", ledger.takeRequest(again.id, now = 105)?.owner)
+        ledger.hold("third", device = "Q")
+        assertFailsWith<NotTakenOverException> { ledger.claim("agent", Ask("a test", lost), device = "Q") }
+    }
+
+    @Test
     fun `only the last holder that a person replaced goes in front`() = withLedger { ledger ->
         val first = ledger.hold("agent")
         ledger.release(first, now = 101)

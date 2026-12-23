@@ -60,7 +60,7 @@ internal class ClaimCommand(
     private val queue by option("--queue", help = "When every match is held, join the queue and print a ticket for `dawr wait`").flag()
     private val ask by option("--ask", metavar = "REASON", help = "With --wait or --queue: ask the holder for the device. The holder may say no")
         .validate { text -> textProblem(text)?.let { fail(it) } }
-    private val back by option("--back", metavar = "LEASE", help = "With --ask: the lease that a person took over. The request goes before those of other agents")
+    private val back by option("--back", metavar = "LEASE", help = "With --ask: the lease that a person took over. The request goes before those of other agents while the person has the device")
         .convert { HolderKey.parse(it) ?: fail("a lease id looks like 7-k3f9x2mq") }
     private val json by option("--json", help = "Print JSON").flag()
 
@@ -89,7 +89,10 @@ internal class ClaimCommand(
     private fun claim(ledger: Ledger, request: ClaimRequest, answered: Set<String>): ClaimResult = asHolder {
         try {
             val result = ledger.claim(request, answered, now(), queue = wait || queue, ask = ask?.let { Ask(oneLine(it), back) })
-            (result as? ClaimResult.Queued)?.notAsked?.let { err("dawr: the holder was not asked: ${it.reason}") }
+            if (result is ClaimResult.Queued) {
+                if (result.late) err("dawr: the person has given that device back since, so this request has no priority")
+                result.notAsked?.let { err("dawr: the holder was not asked: ${it.reason}") }
+            }
             result
         } catch (ambiguous: AmbiguousAskException) {
             throw UsageError(ambiguous.message)
