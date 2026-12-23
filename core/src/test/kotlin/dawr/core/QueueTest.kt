@@ -80,6 +80,18 @@ class QueueTest {
     }
 
     @Test
+    fun `the position counts only those who wait for the same device`() = withLedger { ledger ->
+        val names = listOf("one", "two").onEach { ledger.device(it) }
+        names.forEach { ledger.hold(want = Want(device = it)) }
+
+        val wants = listOf(Want(device = "one"), Want(device = "two"), Want("android"), Want(device = "one"))
+        val queued = wants.map { assertIs<ClaimResult.Queued>(ledger.claim("a", want = it, queue = true)) }
+
+        assertEquals(listOf(1, 1, 3, 3), queued.map { it.position })
+        assertEquals(listOf(1, 1, 3, 3), queued.map { ledger.waiting(it.ticket).position })
+    }
+
+    @Test
     fun `tickets are served by priority and then in order`() = withLedger { ledger ->
         ledger.device("one")
         var key = ledger.hold()

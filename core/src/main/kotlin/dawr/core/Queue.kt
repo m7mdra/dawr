@@ -10,6 +10,7 @@ sealed interface Turn {
     class Granted(val lease: ClaimResult.Granted) : Turn
 
     /**
+     * [position] counts only the tickets that fit the same devices.
      * [first] is true when no earlier ticket has a running wait, so this one keeps looking for devices.
      * [leases] are the active leases. When one of them ends, a device may be free. [request] is what this ticket has asked
      * the holder, with the answer, or a no to somebody else that also counts for it. [fresh] is true when nobody has waited
@@ -51,7 +52,7 @@ internal fun enqueue(db: Connection, request: ClaimRequest, now: Long, ask: Ask?
     ) { it.getLong("id") }.single()
     db.record(Event(now, "queued", ticketId = id, owner = request.owner, detail = request.purpose))
     val notAsked = ask?.let { ask(db, it, waitingTickets(db).first { ticket -> ticket.id == id }, held, now) }
-    return ClaimResult.Queued(HolderKey(id, secret), waitingTickets(db).indexOfFirst { it.id == id } + 1, notAsked)
+    return ClaimResult.Queued(HolderKey(id, secret), position(db, id), notAsked)
 }
 
 /** Collects the lease of a ticket whose turn has come, bound to [boundPid]. Otherwise notes that the process [pid] waits for it. */
@@ -78,7 +79,7 @@ fun Ledger.stopWaiting(ticket: HolderKey, now: Long, boundPid: Long? = null): Tu
 private fun waiting(db: Connection, id: Long, now: Long, fresh: Boolean): Turn.Waiting {
     val running = db.query("SELECT id FROM tickets WHERE status = 'waiting' AND waiter_pid IS NOT NULL AND waiter_seen > ?", now - LOST_AFTER_SECS) { it.getLong("id") }
     val ahead = waitingTickets(db).map { it.id }.takeWhile { it != id }
-    return Turn.Waiting(ahead.size + 1, first = ahead.none { it in running }, activeLeases(db).map { it.id }.toSet(), requestOf(db, id), fresh)
+    return Turn.Waiting(position(db, id), first = ahead.none { it in running }, activeLeases(db).map { it.id }.toSet(), requestOf(db, id), fresh)
 }
 
 /** Leaves the queue. A lease that was granted but not collected ends too. */

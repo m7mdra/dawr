@@ -148,7 +148,7 @@ dawr claim --platform android --queue
 dawr wait --ticket 4-k3f9x2mq --timeout 50s
 ```
 
-`wait` exits 5 when the time is up. If it is asking the devices at that moment, it finishes first, which can take longer when one of them hangs. The ticket keeps its place for 2 minutes without a running `wait`, and is cancelled after that. A device that is not collected within 2 minutes goes to the next ticket.
+`wait` exits 5 when the time is up. If it is asking the devices at that moment, it finishes first, which can take longer when one of them hangs. The position that it prints counts only those who wait for the same device. The ticket keeps its place for 2 minutes without a running `wait`, and is cancelled after that. A device that is not collected within 2 minutes goes to the next ticket.
 
 A free device goes to the first ticket that it fits, before any new claim. Dawr hands it out only after it answered. A running `wait` checks that itself, so the queue moves without a background service.
 
