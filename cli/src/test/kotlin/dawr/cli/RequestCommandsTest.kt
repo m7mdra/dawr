@@ -117,7 +117,40 @@ class RequestCommandsTest {
 
         dawr("release", lease)
 
-        assertEquals(7, listening.result().code)
+        assertEquals(0, listening.result().code)
+        assertEquals("Lease 1 was released.\n", listening.result().out)
+    }
+
+    @Test
+    fun `listening ends with a release that waits for a command`() {
+        val lease = hold()
+        val test = CompletableFuture.supplyAsync { dawr("exec", lease, "--", "sh", "-c", "touch '$temp/started'; while [ ! -e '$temp/stop' ]; do sleep 0.05; done") }
+        until("the command starts") { temp.resolve("started").exists() }
+        val listening = CompletableFuture.supplyAsync { dawr("requests", lease, "--wait", "--json") }
+        Thread.sleep(200)
+
+        dawr("release", lease)
+
+        assertEquals(0 to """{"request":null}""" + "\n", listening.get(2, TimeUnit.SECONDS).let { it.code to it.out })
+        assertFalse(test.isDone)
+        temp.resolve("stop").toFile().createNewFile()
+        test.result()
+    }
+
+    @Test
+    fun `listening fails when the holder did not end the lease`() {
+        listOf("'taken_over', end_message = 'need it'", "'revoked'", "'idle_expired'", "'released', end_message = 'by a person in the app'").forEach { reason ->
+            val lease = hold()
+            val listening = CompletableFuture.supplyAsync { dawr("requests", lease, "--wait") }
+            Thread.sleep(200)
+
+            sql("UPDATE leases SET ended_at = 1, end_reason = $reason WHERE ended_at IS NULL")
+
+            assertEquals(7, listening.result().code, reason)
+        }
+        val ended = hold()
+        dawr("release", ended)
+        assertEquals(7, dawr("requests", ended, "--wait").code)
     }
 
     @Test
