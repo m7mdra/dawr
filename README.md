@@ -20,7 +20,25 @@ cli/build/install/dawr/bin/dawr status
 cli/build/install/dawr/bin/dawr status --json
 ```
 
-`./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle and without Java on the machine, in `app/build/compose/binaries/main/app`. It is not signed with a certificate.
+`./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle and without Java on the machine, in `app/build/compose/binaries/main/app`. It is not signed with a certificate, see [Signing for macOS](#signing-for-macos).
+
+### Signing for macOS
+
+macOS warns about an app that has no Developer ID certificate. With these variables the build uses yours. The repo holds none of them.
+
+| Variable | Holds |
+| --- | --- |
+| `DAWR_CERTIFICATE` | The name of the certificate, such as `Developer ID Application: NAME (TEAM)` |
+| `DAWR_KEYCHAIN` | The keychain file with the certificate, if it is not in your usual ones |
+| `DAWR_APPLE_ID` | The Apple account that sends the app to Apple |
+| `DAWR_APPLE_TEAM` | Its team |
+| `DAWR_APPLE_PASSWORD` | An app-specific password of that account |
+
+`DAWR_CERTIFICATE` alone signs what `createDistributable` builds, including the `dawr` command in the app. With all but the keychain set, this makes a disk image, waits until Apple has checked it, and attaches the result:
+
+```sh
+./gradlew :app:notarizeDmg
+```
 
 ## Commands
 

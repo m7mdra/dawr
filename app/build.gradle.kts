@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import java.util.zip.ZipEntry
@@ -38,12 +39,24 @@ compose.desktop {
         javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile.path
         jvmArgs("--enable-native-access=ALL-UNNAMED")
         nativeDistributions {
+            targetFormats(TargetFormat.Dmg)
             packageName = "Dawr"
             packageVersion = project.version.toString()
             modules("java.sql", "jdk.unsupported")
             // macOS rejects a version that starts with 0.
             macOS.packageVersion = "1.0.0"
             macOS.bundleID = "io.github.m7mdra.dawr"
+            macOS.signing {
+                val certificate = providers.environmentVariable("DAWR_CERTIFICATE")
+                sign.set(certificate.map { true }.orElse(false))
+                identity.set(certificate)
+                keychain.set(providers.environmentVariable("DAWR_KEYCHAIN"))
+            }
+            macOS.notarization {
+                appleID.set(providers.environmentVariable("DAWR_APPLE_ID"))
+                teamID.set(providers.environmentVariable("DAWR_APPLE_TEAM"))
+                password.set(providers.environmentVariable("DAWR_APPLE_PASSWORD"))
+            }
         }
     }
 }
