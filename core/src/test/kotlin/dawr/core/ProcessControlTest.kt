@@ -70,6 +70,22 @@ class ProcessControlTest {
     }
 
     @Test
+    fun `a held command does nothing until it may go on`() = listOf(PosixProcesses { true }, PosixProcesses { false }).forEachIndexed { index, control ->
+        fun held(name: String) = control.start(listOf("sh", "-c", "sleep .1; echo x > '$temp/$name'"), System.getenv(), held = true).also { started += it.pid }
+        val process = held("out$index")
+        val stopped = held("never$index")
+        Thread.sleep(300)
+        assertFalse(temp.resolve("out$index").exists())
+
+        control.resume(process)
+        assertEquals("x", written("out$index"))
+        assertEquals(0, control.waitFor(process))
+
+        assertNull(control.stop(stopped, Duration.ofSeconds(2)))
+        assertFalse(temp.resolve("never$index").exists())
+    }
+
+    @Test
     fun `stopping a command stops everything it started, but not a service that detached itself`() {
         val detach = "perl -MPOSIX -e 'exit if fork(); POSIX::setsid(); open F, q(>service); print F qq(\$\$\\n); close F; exec q(sleep), 50'"
         val process = sh("sleep 50 & echo \$! > child; $detach; wait")

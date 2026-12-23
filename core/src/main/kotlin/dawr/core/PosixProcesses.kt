@@ -25,9 +25,9 @@ internal class PosixProcesses(private val session: () -> Boolean = { !Posix.isTe
     private val exitCodes = ConcurrentHashMap<Long, CompletableFuture<Int>>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
-    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?): ProcessRef {
+    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?, held: Boolean): ProcessRef {
         val ownSession = session()
-        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownSession, files)
+        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownSession, files, held)
         if (error == 0) {
             val process = refOf(pid.toLong())
             if (!ownSession) trees[process.pid] = treeOf(process)
@@ -36,6 +36,8 @@ internal class PosixProcesses(private val session: () -> Boolean = { !Posix.isTe
         val reason = if (error == Posix.ENOENT) "there is no such command" else Posix.message(error)
         throw CannotRunException("Cannot run ${command.first()}: $reason.", if (error == Posix.ENOENT) 127 else 126)
     }
+
+    override fun resume(process: ProcessRef) = Posix.kill(process.pid, Posix.SIGCONT)
 
     /** Until someone does this, a command that has exited still looks like a running one. */
     private fun collectExitCode(process: ProcessRef) {
@@ -114,6 +116,8 @@ private object Posix {
     private const val READ_ONLY = 0
     private const val WRITE_ONLY = 1
     private const val CLOSE_OTHER_FILES = 0x4000
+    private const val START_SUSPENDED = 0x80
+    private const val LINUX_SIGSTOP = 19
 
     private val linux = System.getProperty("os.name") == "Linux"
     private val SETSID = if (linux) 0x80 else 0x400
@@ -146,8 +150,8 @@ private object Posix {
     private val getsid by lazy { find("getsid", JAVA_INT) }
     private val getpgid by lazy { find("getpgid", JAVA_INT) }
 
-    /** Returns the pid and an error number, which is 0 when the command runs. */
-    fun spawn(command: List<String>, env: List<String>, ownSession: Boolean, files: OutputFiles?): Pair<Int, Int> = Arena.ofConfined().use { arena ->
+    /** Returns the pid and an error number, which is 0 when the command runs or is [held]. */
+    fun spawn(command: List<String>, env: List<String>, ownSession: Boolean, files: OutputFiles?, held: Boolean): Pair<Int, Int> = Arena.ofConfined().use { arena ->
         // Large enough for the types of both systems.
         val attributes = arena.allocate(512, 16)
         val opened = arena.allocate(512, 16)
@@ -164,11 +168,15 @@ private object Posix {
             }
             // The JVM blocks some signals, and a command would inherit that.
             attrMask.invokeWithArguments(attributes, noSignals)
-            val flags = SETSIGMASK or (if (ownSession) SETSID else 0) or (if (files != null && !linux) CLOSE_OTHER_FILES else 0)
+            val flags = SETSIGMASK or (if (ownSession) SETSID else 0) or (if (files != null && !linux) CLOSE_OTHER_FILES else 0) or
+                (if (held && !linux) START_SUSPENDED else 0)
             attrFlags.invokeWithArguments(attributes, flags.toShort())
+            // Linux cannot start a held process. The first call of a function takes some milliseconds, so it comes before the start.
+            if (held && linux) kill(ProcessHandle.current().pid(), 0)
             val error = spawnp.invokeWithArguments(
                 pid, arena.allocateFrom(command.first()), opened, attributes, strings(arena, command), strings(arena, env),
             ) as Int
+            if (held && linux && error == 0) kill(pid.get(JAVA_INT, 0).toLong(), LINUX_SIGSTOP)
             pid.get(JAVA_INT, 0) to error
         } finally {
             filesDestroy.invokeWithArguments(opened)

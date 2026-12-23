@@ -9,7 +9,7 @@ internal class JavaProcesses : ProcessControl {
     private val started = ConcurrentHashMap<Long, Process>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
-    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?): ProcessRef {
+    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?, held: Boolean): ProcessRef {
         val builder = ProcessBuilder(command)
         if (files == null) builder.inheritIO() else builder.redirectOutput(files.output.toFile()).redirectError(files.errors.toFile())
         builder.environment().run { clear(); putAll(env) }
@@ -21,6 +21,8 @@ internal class JavaProcesses : ProcessControl {
         started[process.pid()] = process
         return refOf(process.pid()).also { trees[it.pid] = ProcessTree(it) }
     }
+
+    override fun resume(process: ProcessRef) {}
 
     private fun treeOf(process: ProcessRef) = trees[process.pid] ?: ProcessTree(process)
 

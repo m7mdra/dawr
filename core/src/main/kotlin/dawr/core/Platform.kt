@@ -44,9 +44,13 @@ interface ProcessControl {
     /**
      * Starts a command with the input, output and errors of this process. Where there are sessions it gets
      * its own, so [stop] reaches everything it starts. With [files] it reads nothing, writes there, and gets no other
-     * open file of this process.
+     * open file of this process. A [held] command waits for [resume]: on macOS from its start, on Linux from a
+     * moment after it, and on Windows not at all.
      */
-    fun start(command: List<String>, env: Map<String, String>, files: OutputFiles? = null): ProcessRef
+    fun start(command: List<String>, env: Map<String, String>, files: OutputFiles? = null, held: Boolean = false): ProcessRef
+
+    /** Lets a held command go on. */
+    fun resume(process: ProcessRef)
 
     /**
      * The exit code of a command that this object started, or null when it still runs after [limit].

@@ -26,7 +26,7 @@ internal class CommandWatcher(
     /** Returns the exit code for `dawr exec`. */
     fun run(ledger: Ledger, key: HolderKey, command: List<String>, env: Map<String, String>, max: Duration?): Int =
         StopWithUs { processes.stop(it, STOP_GRACE) }.use { guard ->
-            val running = ledger.startCommand(key, commandLine(command), now()) { guard.start { processes.start(command, env) } }
+            val running = ledger.startCommand(key, commandLine(command), now()) { guard.start { processes.start(command, env, held = true) } }
             val ledgerErrors = LedgerErrors()
             val end = watch(ledger, running, max, ledgerErrors)
             if (end is End.Exited) waitForLeftovers(running)

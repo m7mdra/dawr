@@ -142,6 +142,20 @@ class ExecTest {
     }
 
     @Test
+    fun `a command does nothing before the ledger knows it`() = withLedger { ledger ->
+        val out = temp.resolve("out")
+
+        ledger.startCommand(ledger.newLease(), "x", 100) {
+            val process = processes.start(listOf("sh", "-c", "sleep .1; echo x > '$out'; sleep 50"), System.getenv(), held = true).also { started += it }
+            Thread.sleep(300)
+            assertFalse(out.exists())
+            process
+        }
+
+        assertTrue(waitUntil(Duration.ofSeconds(5)) { out.exists() })
+    }
+
+    @Test
     fun `a command that cannot start leaves nothing behind`() = withLedger { ledger ->
         val key = ledger.newLease()
 
