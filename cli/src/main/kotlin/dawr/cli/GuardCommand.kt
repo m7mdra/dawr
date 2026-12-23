@@ -9,11 +9,15 @@ import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.denial
+import dawr.core.noToolLease
 import dawr.core.recordBlocked
 import dawr.core.status
 import dawr.core.takeRequests
+import dawr.core.toolDenial
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -28,29 +32,48 @@ import java.time.Instant
 import kotlin.io.path.Path
 
 /**
- * Checks the command in the JSON of a Claude Code hook. Returns 0 to let it run and 2 to block it. The agent reads what
- * goes to [out] next to the result of its command: who asks for a device that it holds.
+ * Checks the command, or the devices of an MCP tool, in the JSON of a Claude Code hook. Returns 0 to let it run and 2 to
+ * block it. The agent reads what goes to [out] next to the result: who asks for a device that it holds.
  */
 internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> Unit, env: Map<String, String>): Int {
-    val (hook, command) = try {
+    val (hook, toolInput) = try {
         val hook = Json.parseToJsonElement(input.readAllBytes().decodeToString()).jsonObject
-        hook to hook.getValue("tool_input").jsonObject["command"].text()
+        hook to hook.getValue("tool_input").jsonObject
     } catch (_: IllegalArgumentException) {
         return unreadable(err)
     } catch (_: NoSuchElementException) {
         return unreadable(err)
     }
-    if (command == null) return ExitCode.SUCCESS.code
+    val command = toolInput["command"].text()
+    val tool = hook["tool_name"].text().orEmpty()
+    val devices = if (tool.startsWith("mcp__") && !tool.endsWith("_remote_device")) devicesIn(toolInput).toSet() else emptySet()
+    if (command == null && devices.isEmpty()) return ExitCode.SUCCESS.code
     val agent = hook["session_id"].text()?.let { AgentRef(it, hook["agent_id"].text()) }
     // The guard also works when the ledger does not.
-    denial(command)?.let { message ->
+    val denial = command?.let(::denial) ?: if (devices.isEmpty()) null else toolDenial(agent, tool.substringAfterLast("__"), devices, env)
+    denial?.let { message ->
         err(message)
         runCatching { record(message, agent, hook["cwd"].text(), env) }
         return ExitCode.GUARD_BLOCKED.code
     }
-    val requests = agent?.let { runCatching { requestsFor(it, command, env) }.getOrNull() }
+    val requests = agent?.let { runCatching { requestsFor(it, command.orEmpty(), env) }.getOrNull() }
     if (requests != null) out(contextFor(requests))
     return ExitCode.SUCCESS.code
+}
+
+/** Also in the steps of a batch. */
+private fun devicesIn(input: JsonElement): List<String> = when (input) {
+    is JsonObject -> listOfNotNull(input["device"].text()) + input.values.flatMap(::devicesIn)
+    is JsonArray -> input.flatMap(::devicesIn)
+    else -> emptyList()
+}
+
+/** Only the ledger knows who holds a device, so without it the tool stays blocked. */
+private fun toolDenial(agent: AgentRef?, tool: String, devices: Set<String>, env: Map<String, String>): String? = try {
+    val ledger = Ledger.openExisting(DawrHome.resolve(env), LEDGER_PATIENCE_MS)
+    if (ledger == null) noToolLease(tool, devices.first(), null) else ledger.use { it.toolDenial(agent, tool, devices, Instant.now().epochSecond) }
+} catch (failure: Exception) {
+    "Dawr cannot read its ledger, so it cannot check the lease for `$tool`. Run `dawr status` to see why."
 }
 
 /** Its first sentence names the command. The folder tells which project the agent works in. */
@@ -88,22 +111,24 @@ private fun unreadable(err: (String) -> Unit): Int {
 }
 
 /**
- * The settings that run `dawr guard` before every shell command. Without a shell the path needs no quotes. A guard that
+ * The settings that run `dawr guard` before every shell command and every tool of mobile-mcp. Without a shell the path needs no quotes. A guard that
  * cannot run blocks the command, because nobody would notice that it is gone.
  */
 internal fun hookConfig(launcher: String): String {
     val settings = buildJsonObject {
         putJsonObject("hooks") {
             putJsonArray("PreToolUse") {
-                addJsonObject {
-                    put("matcher", "Bash|Monitor")
-                    putJsonArray("hooks") {
-                        addJsonObject {
-                            put("type", "command")
-                            put("command", launcher)
-                            putJsonArray("args") { add("guard") }
-                            put("timeout", HOOK_TIMEOUT_SECS)
-                            put("onFailure", "block")
+                listOf("Bash|Monitor", "mcp__.*__mobile_.*").forEach { matcher ->
+                    addJsonObject {
+                        put("matcher", matcher)
+                        putJsonArray("hooks") {
+                            addJsonObject {
+                                put("type", "command")
+                                put("command", launcher)
+                                putJsonArray("args") { add("guard") }
+                                put("timeout", HOOK_TIMEOUT_SECS)
+                                put("onFailure", "block")
+                            }
                         }
                     }
                 }

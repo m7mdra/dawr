@@ -69,6 +69,20 @@ class GuardCommandTest {
                         "onFailure": "block"
                       }
                     ]
+                  },
+                  {
+                    "matcher": "mcp__.*__mobile_.*",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "/opt/da wr/bin/dawr",
+                        "args": [
+                          "guard"
+                        ],
+                        "timeout": 10,
+                        "onFailure": "block"
+                      }
+                    ]
                   }
                 ]
               }
