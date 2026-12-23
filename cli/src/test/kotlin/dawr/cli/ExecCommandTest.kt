@@ -257,6 +257,27 @@ class ExecCommandTest {
     }
 
     @Test
+    fun `an agent and its script write notes, also after a release that waits for the command`() {
+        val claimed = now
+        now += 5
+        assertEquals(Run(0, "Noted.\n", ""), dawr("note", lease, "suite 3 of 12,\n2 failed"))
+        assertContains(dawr("status").out, Regex("note +android:avd:Pixel_7 +1 +- +tests +suite 3 of 12, 2 failed\n"))
+        val used = dawr("status", "--json").out.substringAfter("\"last_activity\":").substringBefore(',')
+
+        val run = inBackground(*sh("echo \$\$ > pid; while [ ! -e stop ]; do sleep 0.05; done"))
+        waitForFile("pid")
+        dawr("release", lease)
+        assertEquals("""{"lease_id":1,"note":"last suite"}""" + "\n", dawr("note", lease, "last suite", "--json").out)
+        temp.resolve("stop").toFile().createNewFile()
+        assertEquals(0, run.result().code)
+
+        assertEquals(7, dawr("note", lease, "too late").code)
+        assertEquals(8, dawr("note", lease.dropLast(8) + "wrong234", "not mine").code)
+        listOf(arrayOf(lease), arrayOf(lease, " "), arrayOf(lease, "x".repeat(501))).forEach { assertEquals(64, dawr("note", *it).code) }
+        assertEquals("$claimed", used)
+    }
+
+    @Test
     fun `a person who takes over stops the command and gets the device`() {
         val run = inBackground(*sh("echo \$\$ > pid; sleep 50"))
         waitForFile("pid")

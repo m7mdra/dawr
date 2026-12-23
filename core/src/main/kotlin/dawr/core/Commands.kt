@@ -16,6 +16,11 @@ fun Ledger.held(key: HolderKey, now: Long): ListedDevice = asHolder(key, now) { 
     ListedDevice(devices(db).first { it.id == lease.deviceId }, lease)
 }
 
+/** Writes a line of the holder to the event log, also while the last command of an ending lease runs. It is not use of the device. */
+fun Ledger.note(key: HolderKey, text: String, now: Long) = asHolder(key, now, mayBeEnding = true) { db, lease ->
+    db.record(Event(now, "note", lease.deviceId, lease.id, owner = lease.owner, detail = forLog(text)))
+}
+
 /**
  * Runs [start] while nobody else can change the lease, so a command never starts on a lease that has just ended.
  * [start] returns a held command. It goes on when the ledger has it, because nobody would stop one that is not in there.
