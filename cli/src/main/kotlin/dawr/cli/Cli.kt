@@ -34,6 +34,7 @@ class Cli(
             CancelCommand(::openLedger, clock, out),
             BootCommand(::openLedger, providers, home, clock, timing.pause, out, err),
             ExecCommand(::openLedger, providers, CommandWatcher(clock, err, timing.pause), env, clock, err),
+            NoteCommand(::openLedger, clock, out),
             RenewCommand(::openLedger, clock, out),
             ReleaseCommand(::openLedger, clock, out),
             RequestsCommand(::openLedger, clock, timing.pause, out),

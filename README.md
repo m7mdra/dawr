@@ -55,6 +55,7 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 | `dawr cancel TICKET` | Leaves the queue |
 | `dawr boot LEASE` | Starts the leased emulator or simulator and waits until it can be used |
 | `dawr exec LEASE -- COMMAND` | Runs a command on the leased device |
+| `dawr note LEASE "TEXT"` | Writes a line to the event log |
 | `dawr renew LEASE` | Resets the idle timer |
 | `dawr release LEASE` | Ends the lease and frees the device. `--now` stops a running command |
 | `dawr requests LEASE` | Shows who asks for the device of the lease, and why |
@@ -124,6 +125,15 @@ With a terminal as input, a command shares the session of the terminal. Dawr the
 A tool that opens a new terminal for its command, such as `script`, also gives it a new session. Dawr stops the tool, and the command under it gets a SIGHUP, which it can ignore.
 
 When `dawr exec` itself is killed, the next `dawr` command stops what it left running.
+
+A long script is one command in the event log. To show how far it is, let it write notes. It needs the whole lease id for that:
+
+```sh
+dawr exec 7-k3f9x2mq -- ./all-suites.sh 7-k3f9x2mq
+dawr note "$1" "suite 3 of 12, 2 failed"
+```
+
+The second line stands in the script. A note does not count as use of the device.
 
 ## Starting a device
 

@@ -46,6 +46,8 @@ internal fun Lease.toJson(): String = json.encodeToString(leaseJson(this))
 
 internal fun Lease.toReleasedJson(): String = json.encodeToString(ReleasedJson(id, deviceId, "released", ending))
 
+internal fun notedJson(leaseId: Long, note: String): String = json.encodeToString(NotedJson(leaseId, note))
+
 /** Null when nobody asks. */
 internal fun Request?.toJson(): String = json.encodeToString(HolderRequestJson(this?.let(::requestJson)))
 
@@ -66,6 +68,9 @@ private data class CancelledJson(val id: Long, val status: String)
 
 @Serializable
 private data class ReleasedJson(val id: Long, val deviceId: String, val endReason: String, val ending: Boolean)
+
+@Serializable
+private data class NotedJson(val leaseId: Long, val note: String)
 
 @Serializable
 private data class ListJson(val devices: List<ListedDeviceJson>)
