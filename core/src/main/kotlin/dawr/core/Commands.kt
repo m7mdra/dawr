@@ -18,15 +18,18 @@ fun Ledger.held(key: HolderKey, now: Long): ListedDevice = asHolder(key, now) { 
 
 /**
  * Runs [start] while nobody else can change the lease, so a command never starts on a lease that has just ended.
+ * [start] returns a held command. It goes on when the ledger has it, because nobody would stop one that is not in there.
  * [line] is the command for the event log.
  */
 fun Ledger.startCommand(key: HolderKey, line: String, now: Long, start: () -> ProcessRef): RunningCommand {
     val device = held(key, now).device.id
     var started: ProcessRef? = null
     try {
-        return withDevice(device) {
+        val command = withDevice(device) {
             asHolder(key, now) { db, lease -> record(db, lease, start().also { started = it }, line, now) }
         } ?: throw CannotRunException("$device does not answer. Dawr still clears it of an earlier command.", ExitCode.NO_MATCH.code)
+        processes.resume(command.process)
+        return command
     } catch (failure: Throwable) {
         started?.let { processes.stop(it, STOP_GRACE) }
         throw failure
