@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -240,6 +241,27 @@ class DeskScreenTest {
         assertEquals(listOf("d", "c", "b", "a"), board.byInterest().map { it.device.name })
         assertEquals("2 free, 1 in use, nobody waits", board.summary())
         assertEquals(listOf("In use", "Free", "Free, shut down", "Out of service"), board.byInterest().map { it.stateText() })
+    }
+
+    @Test
+    fun `real devices stand apart from emulators and simulators, whatever they are called`() {
+        fun card(name: String, kind: DeviceKind, lease: Lease? = null) = Card(Device("x:$name", kind, name, name, null, DeviceState.ONLINE), lease, null, null)
+        val board = board(card("Pixel", DeviceKind.ANDROID_EMU), card("iPhone 17 Simulator", DeviceKind.IOS_REAL), card("Phone", DeviceKind.IOS_SIM), card("Mac", DeviceKind.DESKTOP, lease()))
+
+        screen(board) {
+            fun top(text: String) = onNodeWithText(text).getUnclippedBoundsInRoot().top
+            assertTrue(top("Real devices") < top("iPhone 17 Simulator"))
+            assertTrue(maxOf(top("iPhone 17 Simulator"), top("Mac")) < top("Emulators and simulators"))
+            assertTrue(top("Emulators and simulators") < minOf(top("Pixel"), top("Phone")))
+            onNodeWithText("2 devices, 1 free").assertIsDisplayed()
+            onAllNodesWithContentDescription("Apple").assertCountEquals(2)
+            onAllNodesWithContentDescription("Android").assertCountEquals(1)
+            onAllNodesWithContentDescription("Computer").assertCountEquals(1)
+        }
+        screen(board(card("Pixel", DeviceKind.ANDROID_EMU))) {
+            onAllNodesWithText("Real devices").assertCountEquals(0)
+            onNodeWithText("1 device, 1 free").assertIsDisplayed()
+        }
     }
 
     @Test

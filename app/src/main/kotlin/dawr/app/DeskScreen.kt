@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dawr.core.Board
@@ -74,8 +77,17 @@ private fun NoDevices(modifier: Modifier) = Box(modifier.fillMaxWidth(), Alignme
 private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit, modifier: Modifier) {
     val waitsFor = board.queue.filter { it.ownerKind == "human" }.map { it.wants.device }
     LazyVerticalGrid(GridCells.Adaptive(320.dp), modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(board.byInterest(), key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
+        board.sections().forEach { section ->
+            item(section.title, span = { GridItemSpan(maxLineSpan) }) { SectionTitle(section) }
+            items(section.cards, key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
+        }
     }
+}
+
+@Composable
+private fun SectionTitle(section: Section) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(section.title, Modifier.semantics { heading() }, colors.ink, style = Type.heading)
+    Text(section.summary(), color = colors.muted, style = Type.small)
 }
 
 @Composable

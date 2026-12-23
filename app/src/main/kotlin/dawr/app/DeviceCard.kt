@@ -42,6 +42,7 @@ fun DeviceCard(card: Card, now: Long, waiting: Boolean, claiming: Boolean, onAct
             .border(1.dp, colors.line, shape).padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlatformIcon(card.device.kind.platform)
             Text(card.device.name, Modifier.weight(1f), colors.ink, style = Type.heading, maxLines = 1, overflow = TextOverflow.Ellipsis)
             StateLamp(card)
         }

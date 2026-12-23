@@ -163,7 +163,7 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 
 ## The app
 
-The window shows a card for each device, the queue and the last events. The tray icon shows how many tickets wait. Closing the window leaves the app in the tray.
+The window shows a card for each device, the queue and the last events. Real devices are in one section, emulators and simulators in another, and an icon on each card shows the platform. The tray icon shows how many tickets wait. Closing the window leaves the app in the tray.
 
 While the app runs, it ends idle leases and hands free devices to the queue, so nothing waits for the next `dawr` command. The CLI works the same without it.
 

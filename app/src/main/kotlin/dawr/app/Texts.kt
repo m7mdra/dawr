@@ -68,6 +68,16 @@ fun Board.byInterest(): List<Card> = cards.sortedBy {
     }
 }
 
+class Section(val title: String, val cards: List<Card>) {
+    fun summary() = "${cards.size} ${if (cards.size == 1) "device" else "devices"}, ${cards.count { it.isFree }} free"
+}
+
+/** Without the empty ones. */
+fun Board.sections(): List<Section> {
+    val (virtual, real) = byInterest().partition { it.device.kind.canBoot }
+    return listOf(Section("Real devices", real), Section("Emulators and simulators", virtual)).filter { it.cards.isNotEmpty() }
+}
+
 fun Board.summary(): String {
     val waiting = if (queue.isEmpty()) "nobody waits" else "${queue.size} waiting"
     return "${cards.count { it.isFree }} free, ${cards.count { it.lease != null }} in use, $waiting"
