@@ -166,12 +166,13 @@ class LeasesTest {
         val key = ledger.granted(now = 100, idle = 60).key
 
         assertEquals(150, ledger.renew(key, now = 150).lastActivity)
+        assertEquals(Event(150, "renewed", "android:avd:Pixel_7", 1, null, "login-tests"), ledger.status().events.first())
         ledger.reap(now = 209)
         assertEquals(1, ledger.status().leases.size)
         ledger.reap(now = 210)
 
         assertEquals(emptyList(), ledger.status().leases)
-        assertEquals(listOf("idle_expired", "granted"), ledger.events())
+        assertEquals(listOf("idle_expired", "renewed", "granted"), ledger.events())
     }
 
     @Test

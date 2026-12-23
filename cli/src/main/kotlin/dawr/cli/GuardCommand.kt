@@ -9,6 +9,7 @@ import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
 import dawr.core.denial
+import dawr.core.recordBlocked
 import dawr.core.status
 import dawr.core.takeRequests
 import kotlinx.serialization.json.Json
@@ -40,15 +41,22 @@ internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> U
         return unreadable(err)
     }
     if (command == null) return ExitCode.SUCCESS.code
-    denial(command)?.let {
-        err(it)
-        return ExitCode.GUARD_BLOCKED.code
-    }
     val agent = hook["session_id"].text()?.let { AgentRef(it, hook["agent_id"].text()) }
     // The guard also works when the ledger does not.
+    denial(command)?.let { message ->
+        err(message)
+        runCatching { record(message, agent, hook["cwd"].text(), env) }
+        return ExitCode.GUARD_BLOCKED.code
+    }
     val requests = agent?.let { runCatching { requestsFor(it, command, env) }.getOrNull() }
     if (requests != null) out(contextFor(requests))
     return ExitCode.SUCCESS.code
+}
+
+/** Its first sentence names the command. The folder tells which project the agent works in. */
+private fun record(message: String, agent: AgentRef?, folder: String?, env: Map<String, String>) {
+    val place = folder?.let { Path(it).fileName?.toString() }?.ifEmpty { null }?.let { ", in $it" }.orEmpty()
+    Ledger.openExisting(DawrHome.resolve(env), LEDGER_PATIENCE_MS)?.use { it.recordBlocked(agent, message.substringBefore(". ") + place, Instant.now().epochSecond) }
 }
 
 private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content

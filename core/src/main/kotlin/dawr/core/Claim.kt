@@ -55,9 +55,18 @@ fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue:
             matches.free != null -> grant(db, matches.free, request, now)
             matches.held.isEmpty() -> ClaimResult.NoMatch(matches.devices)
             queue -> enqueue(db, request, now, ask, matches.held).also { if (ask != null) updateNews(db) }
-            else -> ClaimResult.Busy(waitingPerDevice(db).let { waiting -> matches.held.map { it.copy(waiting = waiting[it.device.id] ?: 0) } })
+            else -> {
+                recordBusy(db, request, matches.held, now)
+                ClaimResult.Busy(waitingPerDevice(db).let { waiting -> matches.held.map { it.copy(waiting = waiting[it.device.id] ?: 0) } })
+            }
         }
     }
+}
+
+private fun recordBusy(db: Connection, request: ClaimRequest, held: List<ListedDevice>, now: Long) {
+    val holders = held.mapNotNull { it.lease?.owner }.distinct().joinToString(", ")
+    val detail = listOfNotNull(request.purpose, "held by $holders").joinToString(", ")
+    db.recordOnce(Event(now, "busy", held.singleOrNull()?.device?.id, owner = request.owner, detail = detail))
 }
 
 /** The devices that fit [want]. [free] is the first one to take, and running devices come before shut-down ones. */

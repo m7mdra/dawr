@@ -107,7 +107,7 @@ class BootCommandTest {
         val use = "use: dawr exec LEASE -- <command>    (\"{device}\" expands to emulator-5554)"
         assertEquals(Run(0, "ready: android:avd:Pixel_7 (emulator-5554, Android 14)\n$use\n", "dawr: starting android:avd:Pixel_7\n"), run.get(20, TimeUnit.SECONDS))
         assertEquals(1, boots)
-        assertContains(dawr("status").out, Regex("exec_ended .* ready\n"))
+        assertContains(dawr("status").out, Regex("exec_ended .* ready \\(277h 46m\\) dawr boot\n"))
         assertContains(dawr("status").out, "0s of 30m")
     }
 

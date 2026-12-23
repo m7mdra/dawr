@@ -65,10 +65,10 @@ class RequestCommandsTest {
         }
     }
 
-    private fun hook(command: String, session: String = "s1", agent: String? = null): Triple<Int, String, String> {
+    private fun hook(command: String, session: String = "s1", agent: String? = null, folder: String = "/work/shop-app"): Triple<Int, String, String> {
         val (out, err) = StringBuilder() to StringBuilder()
         val id = agent?.let { """"agent_id":"$it",""" }.orEmpty()
-        val input = """{"session_id":"$session",$id"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"$command"}}"""
+        val input = """{"session_id":"$session",$id"cwd":"$folder","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"$command"}}"""
         val code = guard(input.byteInputStream(), { err.appendLine(it) }, { out.appendLine(it) }, mapOf("DAWR_HOME" to "$home"))
         return Triple(code, "$out", "$err")
     }
@@ -386,13 +386,51 @@ class RequestCommandsTest {
     }
 
     @Test
+    fun `a blocked command is recorded with the name that the agent uses`() {
+        val lease = hold("login-tests")
+        assertEquals(2, hook("adb install app.apk", agent = "a1").first)
+        hook("dawr exec $lease -- true", agent = "a1")
+        repeat(2) { hook("adb -s x shell input text 7-k3f9x2mq", agent = "a1") }
+
+        assertEquals(
+            listOf("login-tests|No lease for `adb -s x shell input text 7-***`, in shop-app", "-|No lease for `adb install app.apk`, in shop-app"),
+            sql("SELECT coalesce(owner, '-') || '|' || detail FROM events WHERE type = 'blocked' ORDER BY id DESC"),
+        )
+    }
+
+    @Test
+    fun `no part of a key is recorded, wherever a long command is cut`() {
+        val key = hold("login-tests")
+        val start = "adb -s x shell echo "
+
+        (95..125).forEach { hook("$start$it ".padEnd(it, 'x') + " $key more words") }
+
+        val details = sql("SELECT detail FROM events WHERE type = 'blocked'")
+        assertEquals(31, details.size)
+        assertEquals(emptyList(), details.filter { Regex("1-[a-z0-9]").containsMatchIn(it) })
+        assertContains(hook("adb -s x shell echo $key").third, "then `dawr exec LEASE -- adb -s x shell echo $key`")
+    }
+
+    @Test
+    fun `a blocked command in the root folder names no folder`() {
+        hold("login-tests")
+        listOf("/", "").forEach { hook("adb install $it.apk", folder = it) }
+
+        assertEquals(listOf("No lease for `adb install /.apk`", "No lease for `adb install .apk`"), sql("SELECT detail FROM events WHERE type = 'blocked' ORDER BY id"))
+    }
+
+    @Test
     fun `the guard works without a ledger and with a broken one`() {
+        assertEquals(2, hook("adb install app.apk").first)
+        assertFalse(home.exists())
+
         assertEquals(Triple(0, "", ""), hook("dawr release 7-k3f9x2mq"))
         assertFalse(home.exists())
 
         hold()
         home.resolve("ledger.db").toFile().writeText("nonsense")
         assertEquals(Triple(0, "", ""), hook("dawr release 7-k3f9x2mq"))
+        assertEquals(2, hook("adb install app.apk").first)
     }
 
     @Test

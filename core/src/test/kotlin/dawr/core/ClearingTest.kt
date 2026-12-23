@@ -96,7 +96,7 @@ class ClearingTest {
         ledger.endCommand(command, "stopped: revoked", now = 141, stopped = true)
 
         assertEquals(listOf(110L), cleared)
-        assertEquals(listOf("ending: revoked", "exec_ended: stopped: revoked", "cleared: monkey", "revoked"), ledger.lastEvents(4))
+        assertEquals(listOf("ending: revoked", "exec_ended: stopped: revoked (11s) test", "cleared: monkey", "revoked"), ledger.lastEvents(4))
     }
 
     @Test
@@ -171,7 +171,7 @@ class ClearingTest {
         ledger.reap(now = 120)
 
         assertEquals(listOf(110L), cleared)
-        assertEquals(listOf("cleared: monkey", "exec_ended: its `dawr exec` died"), ledger.lastEvents(2))
+        assertEquals(listOf("cleared: monkey", "exec_ended: its `dawr exec` died (10s) test"), ledger.lastEvents(2))
         ledger.reap(now = 121)
         assertEquals(1, cleared.size)
     }

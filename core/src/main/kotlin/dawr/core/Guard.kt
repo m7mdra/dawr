@@ -34,10 +34,12 @@ private fun denial(call: ToolCall): String? {
 private fun setsHome(word: String) = word.startsWith("DAWR_HOME=")
 
 private fun noLease(call: ToolCall, platform: String?, hint: String = ""): String {
-    val command = call.shown.joinToString(" ").replace(Regex("\\s+"), " ").let { if (it.length > SHOWN_CHARS) it.take(SHOWN_CHARS) + "..." else it }
+    val line = call.shown.joinToString(" ").replace(Regex("\\s+"), " ")
+    // The event log keeps this sentence, so hide the keys before a cut can split one.
+    val command = shorten(hideSecrets(line), SHOWN_CHARS)
     if (call.tool == "adb" && "kill-server" in call.args) return "`$command` cuts off every other agent. Do not run it."
     val starts = call.tool == "emulator" || call.tool == "simctl" && "boot" in call.args
-    val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- $command"
+    val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(line, SHOWN_CHARS)}"
     val filter = platform?.let { " --platform $it" }.orEmpty()
     return "No lease for `$command`. Run `dawr claim$filter --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `$then`.$hint Do not work around this."
 }
