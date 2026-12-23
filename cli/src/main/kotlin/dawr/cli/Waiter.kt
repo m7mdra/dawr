@@ -37,10 +37,15 @@ internal class Waiter(
         val start = System.nanoTime()
         val pid = ProcessHandle.current().pid()
         var leases: Set<Long>? = null
+        var answer: String? = null
         while (true) {
             val turn = when (val turn = ledger.checkIn(ticket, pid, now(), boundPid)) {
                 is Turn.Granted -> return turn
                 is Turn.Waiting -> turn
+            }
+            turn.request?.answer()?.takeIf { it != answer }?.let {
+                answer = it
+                err("dawr: $it")
             }
             val left = timeout?.minusNanos(System.nanoTime() - start) ?: timing.pause
             val timeIsUp = !left.isPositive

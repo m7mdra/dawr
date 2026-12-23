@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import dawr.core.Card
 import dawr.core.DeviceState
 import dawr.core.Lease
+import dawr.core.Request
 
 private val lengths = listOf("Until I release it" to null, "For 30 minutes" to 1_800L, "For 1 hour" to 3_600L, "For 2 hours" to 7_200L, "For 4 hours" to 14_400L)
 
@@ -85,6 +86,9 @@ private fun Holder(card: Card, lease: Lease, now: Long) {
     if (!online) {
         Text("The device is ${card.device.state.id}.", color = if (card.device.state == DeviceState.SHUTDOWN) colors.muted else colors.warning, style = Type.small)
     }
+    card.request?.takeIf { lease.ofPerson }?.let {
+        Text("${it.owner} asks: ${it.reason}", color = colors.ink, style = Type.body, maxLines = if (online) 3 else 2, overflow = TextOverflow.Ellipsis)
+    }
     card.lastCommand?.let { Text(it, color = colors.ink, style = Type.code, maxLines = if (online) 2 else 1, overflow = TextOverflow.Ellipsis) }
 }
 
@@ -98,6 +102,10 @@ private fun Actions(card: Card, waiting: Boolean, claiming: Boolean, onAction: (
             lease == null -> {
                 if (claiming) Text("Claiming", color = colors.person, style = Type.small) else if (card.isFree) ClaimButton { onAction(Action.Claim(device.id, it)) }
                 SmallButton("Out of service") { onAction(Action.OutOfService(device.id)) }
+            }
+            card.request != null && lease.ofPerson -> {
+                SmallButton("Give it back", colors.free) { onAction(Action.Release(lease.id)) }
+                DeclineButton(card, checkNotNull(card.request)) { onAction(Action.Decline(lease.id, it)) }
             }
             lease.ofPerson -> SmallButton("Release") { onAction(Action.Release(lease.id)) }
             else -> {
@@ -124,6 +132,18 @@ private fun ClaimButton(onClaim: (Long?) -> Unit) {
 }
 
 @Composable
+private fun DeclineButton(card: Card, request: Request, onConfirm: (String) -> Unit) {
+    var asking by remember(request) { mutableStateOf(false) }
+    SmallButton("Decline") { asking = true }
+    if (!asking) return
+    val text = "${request.owner} asks: ${request.reason}"
+    ReasonDialog("Keep ${card.device.name}?", text, "Decline", "Message, which the agent sees", required = true, { asking = false }) { message ->
+        asking = false
+        message?.let(onConfirm)
+    }
+}
+
+@Composable
 private fun StopButton(text: String, card: Card, lease: Lease, onConfirm: (String?) -> Unit) {
     // The question is about this lease. The next one on the device starts without it.
     var asking by remember(lease.id) { mutableStateOf(false) }
@@ -131,7 +151,7 @@ private fun StopButton(text: String, card: Card, lease: Lease, onConfirm: (Strin
     if (!asking) return
     val command = if (card.runningSince != null) " It stops the command that ${lease.owner} runs now." else ""
     val outcome = if (text == "Revoke") "This ends lease ${lease.id}." else "This ends lease ${lease.id} and gives ${card.device.name} to you, before anyone who waits."
-    ReasonDialog("$text ${card.device.name}?", outcome + command, text, { asking = false }) { reason ->
+    ReasonDialog("$text ${card.device.name}?", outcome + command, text, "Reason, which the agent sees", required = false, { asking = false }) { reason ->
         asking = false
         onConfirm(reason)
     }

@@ -1,0 +1,152 @@
+package dawr.core
+
+import java.nio.file.Files
+import java.sql.Connection
+import java.sql.ResultSet
+
+/**
+ * Someone in the queue asks the holder of a lease for its device. Only the holder decides, and without an answer nothing
+ * changes. [seen] is true when it has reached the holder, and [declined] is the message of a holder that said no. To say
+ * yes, the holder releases the lease.
+ */
+data class Request(
+    val leaseId: Long,
+    val ticketId: Long,
+    val owner: String,
+    val reason: String,
+    val askedAt: Long,
+    val seen: Boolean = false,
+    val declined: String? = null,
+)
+
+/** An agent as a Claude Code hook sees it. [agent] is null for the main one of a [session]. */
+data class AgentRef(val session: String, val agent: String?)
+
+/** The longest reason and the longest message. */
+const val MAX_REQUEST_TEXT = 500
+
+/** Part of a claim. [lost] is a lease that a person took over: its agent goes in front of the other agents. */
+class Ask(val reason: String, val lost: HolderKey? = null)
+
+class AmbiguousAskException(message: String) : Exception(message)
+
+class NoRequestException(message: String) : Exception(message)
+
+class NotTakenOverException(message: String) : Exception(message)
+
+/** Asks the holder of the one device that the ticket waits for. Returns why the holder is not asked, or null. */
+internal fun ask(db: Connection, ask: Ask, ticket: Ticket, held: List<ListedDevice>, now: Long): String? {
+    val (device, holder) = held.singleOrNull()
+        ?: throw AmbiguousAskException("A request goes to one holder, and these devices fit: ${held.joinToString(", ") { it.device.id }}.")
+    val lease = checkNotNull(holder)
+    if (ask.lost != null) putInFrontOfAgents(db, ticket, ask.lost, device)
+    val earlier = requests(db, "r.lease_id = ? AND (r.declined_at IS NOT NULL OR t.status = 'waiting')", lease.id).firstOrNull()
+    if (lease.ending) return "the lease of ${lease.owner} is already ending"
+    if (earlier?.declined != null) return "the holder has already declined: ${earlier.declined}"
+    if (earlier != null) return "${earlier.owner} has already asked for this device"
+    db.execute("INSERT INTO requests(lease_id, ticket_id, reason, asked_at) VALUES (?, ?, ?, ?)", lease.id, ticket.id, ask.reason, now)
+    db.record(Event(now, "asked", device.id, lease.id, ticket.id, ticket.owner, ask.reason))
+    return null
+}
+
+/** A person took the device of the lease [leaseId], and has it or is about to get it. */
+data class TakenOver(val leaseId: Long, val deviceId: String)
+
+/** Null unless the [key] is the one of such a lease. */
+fun Ledger.takenOver(key: HolderKey): TakenOver? = read { db ->
+    val hash = db.query("SELECT token_hash FROM leases WHERE id = ?", key.id) { it.getString("token_hash") }.firstOrNull()
+    if (key.opens(hash)) takenOver(db, key.id) else null
+}
+
+internal fun takenOver(db: Connection, leaseId: Long): TakenOver? {
+    val deviceId = db.query("SELECT device_id FROM leases WHERE id = ? AND end_reason = 'taken_over'", leaseId) { it.getString("device_id") }.firstOrNull() ?: return null
+    val next = db.query("SELECT min(id) AS next FROM leases WHERE device_id = ? AND id > ?", deviceId, leaseId) { it.longOrNull("next") }.single()
+    // The person gets the lease when the device has answered, which can take some seconds.
+    val stillTaken = if (next == null) ticketOfPerson(db, deviceId) != null else activeLeases(db).any { it.id == next }
+    return if (stillTaken) TakenOver(leaseId, deviceId) else null
+}
+
+private fun putInFrontOfAgents(db: Connection, ticket: Ticket, lost: HolderKey, device: Device) {
+    val hash = db.query("SELECT token_hash FROM leases WHERE id = ?", lost.id) { it.getString("token_hash") }.ifEmpty { throw UnknownLeaseException("There is no lease ${lost.id}.") }
+    lost.check("lease", hash.single())
+    if (takenOver(db, lost.id)?.deviceId != device.id) throw NotTakenOverException("Lease ${lost.id} is not one that a person took over and still has.")
+    val front = db.query("SELECT coalesce(max(priority), 0) + 1 AS front FROM tickets WHERE status = 'waiting' AND owner_kind <> 'human'") { it.getInt("front") }.single()
+    db.execute("UPDATE tickets SET priority = ? WHERE id = ?", front, ticket.id)
+    db.execute("UPDATE tickets SET priority = priority + ? WHERE status = 'waiting' AND owner_kind = 'human'", front + 1)
+}
+
+/** The open request to the holder of a lease. */
+fun Ledger.request(key: HolderKey, now: Long): Request? = asHolder(key, now) { db, lease -> openRequest(db, lease.id) }
+
+/** The holder says no. Whoever asked reads the [message] and stays in the queue. */
+fun Ledger.decline(key: HolderKey, message: String, now: Long): Request = asHolder(key, now) { db, lease -> decline(db, lease, message, now) }
+
+internal fun decline(db: Connection, lease: Lease, message: String, now: Long): Request {
+    val request = openRequest(db, lease.id) ?: throw NoRequestException("Nobody asks for lease ${lease.id}.")
+    db.execute("UPDATE requests SET declined_at = ?, message = ?, told_at = coalesce(told_at, ?) WHERE lease_id = ? AND ticket_id = ?", now, message, now, lease.id, request.ticketId)
+    db.record(Event(now, "declined", lease.deviceId, lease.id, request.ticketId, lease.owner, message))
+    return request.copy(seen = true, declined = message)
+}
+
+/** The open request of a lease, unless the holder has seen it. */
+fun Ledger.takeRequest(leaseId: Long, now: Long): Request? = takeRequests("r.lease_id = ?", leaseId, now = now).firstOrNull()
+
+/** The same for every device that a person holds. */
+fun Ledger.takeRequestsToPeople(now: Long): List<Request> = takeRequests("l.owner_kind = 'human'", now = now)
+
+/**
+ * The same for the leases that an [agent] holds. Several agents share a session, so only a key shows who the holder is:
+ * [used] are the keys in the command that the agent runs now.
+ */
+fun Ledger.takeRequests(agent: AgentRef, used: List<HolderKey>, now: Long): List<Request> {
+    noteHolder(agent, used)
+    val taken = takeRequests("l.session_id = ? AND l.agent_id IS ?", agent.session, agent.agent, now = now)
+    if (home.hasNews() && !read(::agentsHaveNews)) write(::updateNews)
+    return taken
+}
+
+/** Part of a transaction that writes, so no two processes do it at once. */
+internal fun Ledger.updateNews(db: Connection) {
+    if (agentsHaveNews(db)) Files.write(home.newsFile, ByteArray(0)) else Files.deleteIfExists(home.newsFile)
+}
+
+private fun agentsHaveNews(db: Connection) = requests(db, "$OPEN AND r.told_at IS NULL AND l.owner_kind = 'agent'").isNotEmpty()
+
+private fun Ledger.noteHolder(agent: AgentRef, used: List<HolderKey>) {
+    if (used.isEmpty()) return
+    val known = "SELECT token_hash FROM leases WHERE id = ? AND ended_at IS NULL AND (session_id IS NOT ? OR agent_id IS NOT ?)"
+    used.forEach { key ->
+        val hash = read { db -> db.query(known, key.id, agent.session, agent.agent) { it.getString("token_hash") } }.firstOrNull() ?: return@forEach
+        if (key.opens(hash)) write { it.execute("UPDATE leases SET session_id = ?, agent_id = ? WHERE id = ?", agent.session, agent.agent, key.id) }
+    }
+}
+
+private fun Ledger.takeRequests(which: String, vararg args: Any?, now: Long): List<Request> {
+    val untold = "$which AND $OPEN AND r.told_at IS NULL"
+    if (read { requests(it, untold, *args) }.isEmpty()) return emptyList()
+    return write { db ->
+        requests(db, untold, *args).onEach { db.execute("UPDATE requests SET told_at = ? WHERE lease_id = ? AND ticket_id = ?", now, it.leaseId, it.ticketId) }
+    }
+}
+
+internal fun openRequests(db: Connection) = requests(db, OPEN)
+
+private fun openRequest(db: Connection, leaseId: Long) = requests(db, "r.lease_id = ? AND $OPEN", leaseId).firstOrNull()
+
+/** What a ticket has asked, while the asked holder has the device. */
+internal fun requestOf(db: Connection, ticketId: Long): Request? = requests(db, "r.ticket_id = ? AND l.ended_at IS NULL", ticketId).firstOrNull()
+
+private const val OPEN = "r.declined_at IS NULL AND t.status = 'waiting' AND l.ended_at IS NULL"
+
+private fun requests(db: Connection, where: String, vararg args: Any?): List<Request> =
+    db.query("SELECT r.*, t.owner FROM requests r JOIN tickets t ON t.id = r.ticket_id JOIN leases l ON l.id = r.lease_id WHERE $where ORDER BY r.id", *args, map = ::request)
+
+private fun request(row: ResultSet) = Request(
+    leaseId = row.getLong("lease_id"),
+    ticketId = row.getLong("ticket_id"),
+    owner = row.getString("owner"),
+    reason = row.getString("reason"),
+    askedAt = row.getLong("asked_at"),
+    seen = row.longOrNull("told_at") != null,
+    declined = row.getString("message"),
+)

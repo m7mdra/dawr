@@ -46,7 +46,7 @@ class BundledCliTest {
         return Triple(process.exitValue(), files[1].readText(), files[2].readText())
     }
 
-    private val empty = """{"devices":[],"leases":[],"queue":[],"events":[]}""" + "\n"
+    private val empty = """{"devices":[],"leases":[],"queue":[],"requests":[],"events":[]}""" + "\n"
 
     @Test
     fun `the command works through links, without Java or tools on the machine`() {

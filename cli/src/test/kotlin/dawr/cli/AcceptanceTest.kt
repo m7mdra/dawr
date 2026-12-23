@@ -93,7 +93,7 @@ class AcceptanceTest {
 
         assertEquals(0, first.first, first.second)
         assertEquals(first, second)
-        assertEquals(4, Regex("(?m)^ {2}none$").findAll(first.second).count())
+        assertEquals(5, Regex("(?m)^ {2}none$").findAll(first.second).count())
         assertTrue(home.resolve("ledger.db").exists())
     }
 

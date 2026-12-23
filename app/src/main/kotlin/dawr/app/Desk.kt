@@ -10,6 +10,7 @@ import dawr.core.Refresh
 import dawr.core.board
 import dawr.core.cancelAsPerson
 import dawr.core.claimAsPerson
+import dawr.core.declineAsPerson
 import dawr.core.grantQueue
 import dawr.core.moveToFront
 import dawr.core.queueAsPerson
@@ -20,6 +21,7 @@ import dawr.core.restore
 import dawr.core.revoke
 import dawr.core.takeOutOfService
 import dawr.core.takeOver
+import dawr.core.takeRequestsToPeople
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -49,6 +51,7 @@ sealed interface Action {
     data class Claim(val deviceId: String, val lengthSecs: Long?) : Action
     data class Queue(val deviceId: String) : Action
     data class Release(val leaseId: Long) : Action
+    data class Decline(val leaseId: Long, val message: String) : Action
     data class Revoke(val leaseId: Long, val reason: String?) : Action
     data class TakeOver(val leaseId: Long, val reason: String?) : Action
     data class OutOfService(val deviceId: String) : Action
@@ -56,6 +59,8 @@ sealed interface Action {
     data class Cancel(val ticketId: Long) : Action
     data class Front(val ticketId: Long) : Action
 }
+
+data class News(val title: String, val text: String)
 
 /** Everything behind the window. Its functions block, so nobody calls them from the thread of the window. */
 class Desk(private val home: DawrHome, private val providers: List<DeviceProvider>, private val clock: Clock, private val person: String) {
@@ -65,8 +70,8 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     /** Why an action did not work. */
     val refusals = Channel<String>(Channel.UNLIMITED)
 
-    /** Devices that a ticket of the person has got. */
-    val grants = Channel<Device>(Channel.UNLIMITED)
+    /** What the person should hear when the window is closed too. */
+    val news = Channel<News>(Channel.UNLIMITED)
 
     private val reaping = ReentrantLock()
     @Volatile private var reapProblem: String? = null
@@ -130,13 +135,18 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
     private fun read() {
         val before = state.value
         val after = try {
-            before.copy(board = withLedger { it.board() }, now = now(), problem = reapProblem)
+            withLedger { ledger ->
+                val board = ledger.board()
+                // Last, because a request that was taken is not told again.
+                ledger.takeRequestsToPeople(now()).forEach { news.trySend(News("${it.owner} asks for ${board.nameOf(it.leaseId)}", it.reason)) }
+                before.copy(board = board, now = now(), problem = reapProblem)
+            }
         } catch (failure: Exception) {
             before.copy(problem = describe(failure))
         }
         current.update { after.copy(warnings = it.warnings, claiming = it.claiming) }
         if (before.board != null && after.board != null) {
-            granted(before.board, after.board).forEach(grants::trySend)
+            granted(before.board, after.board).forEach { news.trySend(News("${it.name} is yours", "Release it in Dawr when you are done.")) }
             if (after.board.queue.isNotEmpty() && leases(before.board).any { it !in leases(after.board) }) lastLook = null
         }
     }
@@ -183,6 +193,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
             is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now())
             is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now())
             is Action.Release -> ledger.releaseAsPerson(action.leaseId, now())
+            is Action.Decline -> ledger.declineAsPerson(action.leaseId, action.message, now())
             is Action.Revoke -> ledger.revoke(action.leaseId, action.reason, now())
             is Action.TakeOver -> ledger.takeOver(action.leaseId, person, action.reason, answered, now())
             is Action.OutOfService -> ledger.takeOutOfService(action.deviceId, now())
@@ -194,6 +205,8 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
 
     /** One connection serves one thread, so each use opens its own. */
     private fun <T> withLedger(block: (Ledger) -> T): T = Ledger.open(home, providers).use(block)
+
+    private fun Board.nameOf(leaseId: Long) = cards.firstOrNull { it.lease?.id == leaseId }?.device?.name ?: "your device"
 
     private fun leases(board: Board) = board.cards.mapNotNull { it.lease?.id }
 

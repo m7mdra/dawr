@@ -13,7 +13,7 @@ class StatusTest {
 
     @Test
     fun `an empty ledger has an empty status`() {
-        assertEquals(Status(emptyList(), emptyList(), emptyList(), emptyList()), withLedger { it.status() })
+        assertEquals(Status(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()), withLedger { it.status() })
     }
 
     @Test

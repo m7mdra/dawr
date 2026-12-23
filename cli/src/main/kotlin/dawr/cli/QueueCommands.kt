@@ -38,7 +38,8 @@ internal class WaitCommand(
         when (val turn = openLedger().use { waiter.wait(it, ticket, timeout, boundPid) }) {
             is Turn.Granted -> out(if (json) turn.lease.toJson() else turn.lease.toText())
             is Turn.Waiting -> {
-                val message = "wait timed out: ticket ${ticket.id} is at position ${turn.position}. " +
+                val answer = turn.request?.answer()?.let { "$it. " }.orEmpty()
+                val message = "wait timed out: ticket ${ticket.id} is at position ${turn.position}. $answer" +
                     "Run the same command within ${exactDuration(GRACE_SECS)} to keep the place."
                 throw CliktError(message, statusCode = ExitCode.WAIT_TIMED_OUT.code)
             }

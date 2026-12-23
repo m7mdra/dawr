@@ -30,8 +30,8 @@ sealed interface ClaimResult {
     /** [key] exists only here. The ledger keeps a hash of its secret. */
     class Granted(val key: HolderKey, val device: Device, val idleSecs: Long) : ClaimResult
 
-    /** [ticket] exists only here, like the key of a lease. */
-    class Queued(val ticket: HolderKey, val position: Int) : ClaimResult
+    /** [ticket] exists only here, like the key of a lease. [notAsked] says why a claim with an [Ask] did not ask the holder. */
+    class Queued(val ticket: HolderKey, val position: Int, val notAsked: String? = null) : ClaimResult
 
     class Busy(val held: List<ListedDevice>) : ClaimResult
 
@@ -41,9 +41,9 @@ sealed interface ClaimResult {
 
 /**
  * Takes the first free device that fits, after the queue had its turn. [answered] holds the ids that the last look for
- * devices found. With [queue] a claim that is busy gets a ticket.
+ * devices found. With [queue] a claim that is busy gets a ticket, and with [ask] the holder of the device hears why.
  */
-fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue: Boolean = false): ClaimResult {
+fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue: Boolean = false, ask: Ask? = null): ClaimResult {
     reap(now)
     return write { db ->
         grantQueue(db, answered, now)
@@ -51,7 +51,7 @@ fun Ledger.claim(request: ClaimRequest, answered: Set<String>, now: Long, queue:
         when {
             matches.free != null -> grant(db, matches.free, request, now)
             matches.held.isEmpty() -> ClaimResult.NoMatch(matches.devices)
-            queue -> enqueue(db, request, now)
+            queue -> enqueue(db, request, now, ask, matches.held).also { if (ask != null) updateNews(db) }
             else -> ClaimResult.Busy(matches.held)
         }
     }

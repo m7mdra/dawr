@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -30,6 +31,7 @@ import dawr.core.DeviceKind
 import dawr.core.DeviceState
 import dawr.core.Event
 import dawr.core.Lease
+import dawr.core.Request
 import dawr.core.Ticket
 import dawr.core.Want
 import dawr.core.WantedKind
@@ -182,6 +184,48 @@ class DeskScreenTest {
         click("Release")
 
         assertEquals(listOf<Action>(Action.Release(7)), actions)
+    }
+
+    @Test
+    fun `a person reads who asks for their device, gives it back or declines with a message`() {
+        val card = Card(device(), lease("human", idle = null), null, null, Request(7, 3, "payments", "one short test", NOW - 5))
+        screen(board(card)) { actions ->
+            onNodeWithText("payments asks: one short test").assertIsDisplayed()
+            onAllNodesWithText("Release").assertCountEquals(0)
+
+            click("Decline")
+            onAllNodesWithText("Decline")[1].assertIsNotEnabled()
+            onNode(hasSetTextAction()).performTextInput(" ten more minutes ")
+            onAllNodesWithText("Decline")[1].performClick()
+            click("Give it back")
+
+            assertEquals(listOf(Action.Decline(7, "ten more minutes"), Action.Release(7)), actions)
+        }
+    }
+
+    @Test
+    fun `the window of a request has everything that an answer needs`() = runComposeUiTest {
+        val actions = mutableListOf<Any>()
+        val request = Request(7, 3, "payments", "one short test", NOW - 5)
+        setContent { DeskTheme(inDark = false) { RequestPanel(Card(device(), lease("human"), null, null, request), request, actions::add) { actions += "later" } } }
+
+        onNodeWithText("payments asks for Pixel").assertIsDisplayed()
+        onNodeWithText("one short test").assertIsDisplayed()
+        onNodeWithText("Decline").assertIsNotEnabled()
+        onNode(hasSetTextAction()).performTextInput(" ten more minutes ")
+        listOf("Decline", "Give it back", "Later").forEach { click(it) }
+
+        assertEquals(listOf(Action.Decline(7, "ten more minutes"), Action.Release(7), "later"), actions)
+    }
+
+    @Test
+    fun `a request opens a window only for a person, until it is put off`() {
+        val request = Request(7, 3, "payments", "one short test", NOW - 5)
+        val card = Card(device(), lease("human"), null, null, request)
+
+        assertEquals(card, board(Card(device(), lease(), null, null, request), card).asked(emptySet()))
+        assertEquals(null, board(card).asked(setOf(7)))
+        assertEquals(null, board(card.copy(request = null)).asked(emptySet()))
     }
 
     @Test

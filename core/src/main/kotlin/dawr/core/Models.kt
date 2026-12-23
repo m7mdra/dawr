@@ -112,4 +112,5 @@ data class Status(
     val leases: List<Lease>,
     val queue: List<Ticket>,
     val events: List<Event>,
+    val requests: List<Request>,
 )

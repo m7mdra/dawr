@@ -84,6 +84,7 @@ class BootCommandTest {
             idle timeout: 30m
             boot: dawr boot $lease
             use: dawr exec $lease -- <command>
+            requests: dawr requests $lease --wait    (as a background command, to hear when somebody else needs the device)
             release: dawr release $lease
 
             """.trimIndent(),

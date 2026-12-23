@@ -22,6 +22,7 @@ internal fun ClaimResult.Granted.toText(): String {
         "idle timeout: ${exactDuration(idleSecs)}",
         "boot: dawr boot $key".takeIf { shutDown },
         "use: ${useLine("$key", device)}",
+        "requests: dawr requests $key --wait    (as a background command, to hear when somebody else needs the device)",
         "release: dawr release $key",
     ).joinToString("\n")
 }

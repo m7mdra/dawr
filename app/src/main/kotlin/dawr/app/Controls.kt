@@ -24,12 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dawr.core.MAX_REQUEST_TEXT
 
 @Composable
-fun SmallButton(text: String, color: Color = colors.ink, onClick: () -> Unit) {
+fun SmallButton(text: String, color: Color = colors.ink, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick,
         Modifier.height(28.dp),
+        enabled,
         shape = RoundedCornerShape(6.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
         border = BorderStroke(1.dp, colors.line),
@@ -43,19 +45,19 @@ fun Messages(messages: SnackbarHostState, modifier: Modifier = Modifier) = Snack
     Snackbar(Modifier.padding(12.dp)) { Text(it.visuals.message, style = Type.body, maxLines = 3, overflow = TextOverflow.Ellipsis) }
 }
 
-/** Asks before a command of an agent is stopped. */
+/** Asks for a text that an agent reads. It can stay empty when it is not [required]. */
 @Composable
-fun ReasonDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
+fun ReasonDialog(title: String, text: String, confirm: String, label: String, required: Boolean, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     var reason by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { SmallButton(confirm, colors.warning) { onConfirm(reason.trim().ifEmpty { null }) } },
+        confirmButton = { SmallButton(confirm, colors.warning, enabled = !required || reason.isNotBlank()) { onConfirm(reason.trim().ifEmpty { null }) } },
         dismissButton = { SmallButton("Cancel", onClick = onDismiss) },
         title = { Text(title, style = Type.heading, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(text, style = Type.body, maxLines = 6, overflow = TextOverflow.Ellipsis)
-                OutlinedTextField(reason, { reason = it }, singleLine = true, textStyle = Type.body, label = { Text("Reason, which the agent sees", style = Type.small) })
+                OutlinedTextField(reason, { reason = it.take(MAX_REQUEST_TEXT) }, singleLine = true, textStyle = Type.body, label = { Text(label, style = Type.small) })
             }
         },
         shape = RoundedCornerShape(12.dp),

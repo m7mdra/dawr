@@ -3,9 +3,9 @@ package dawr.core
 import java.sql.Connection
 import java.sql.ResultSet
 
-/** Devices, active leases, waiting tickets and the last [eventLimit] events. */
+/** Devices, active leases, waiting tickets, open requests and the last [eventLimit] events. */
 fun Ledger.status(eventLimit: Int = 10): Status = read { db ->
-    Status(devices(db), activeLeases(db), waitingTickets(db), lastEvents(db, eventLimit))
+    Status(devices(db), activeLeases(db), waitingTickets(db), lastEvents(db, eventLimit), openRequests(db))
 }
 
 /** Call it in the same transaction as the change it describes. */

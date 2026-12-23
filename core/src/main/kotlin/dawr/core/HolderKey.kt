@@ -12,6 +12,7 @@ class HolderKey(val id: Long, val secret: String?) {
         private const val ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
         private const val LENGTH = 8
         private val pattern = Regex("(\\d+)(?:-([A-Za-z0-9]+))?")
+        private val keyInText = Regex("(?<![A-Za-z0-9-])\\d+-[$ALPHABET]{$LENGTH}(?![A-Za-z0-9-])")
         private val random = SecureRandom()
 
         /** Null when [text] is not such an id. */
@@ -19,6 +20,10 @@ class HolderKey(val id: Long, val secret: String?) {
             val (id, secret) = pattern.matchEntire(text)?.destructured ?: return null
             return id.toLongOrNull()?.let { HolderKey(it, secret.ifEmpty { null }) }
         }
+
+        /** Every id with a suffix in a command line. */
+        fun findIn(command: String): List<HolderKey> =
+            keyInText.findAll(command).mapNotNull { parse(it.value) }.distinctBy { "$it" }.toList()
 
         internal fun newSecret() = String(CharArray(LENGTH) { ALPHABET[random.nextInt(ALPHABET.length)] })
 
@@ -29,10 +34,12 @@ class HolderKey(val id: Long, val secret: String?) {
 
 class NotHolderException(message: String) : Exception(message)
 
+/** True when the key has the secret that [hash] was made from. */
+internal fun HolderKey.opens(hash: String?) =
+    secret != null && hash != null && MessageDigest.isEqual(HolderKey.hash(secret).encodeToByteArray(), hash.encodeToByteArray())
+
 /** Throws unless the key has the secret that [hash] was made from. [what] names the thing in the message. */
 internal fun HolderKey.check(what: String, hash: String?) {
     if (secret == null) throw NotHolderException("Not the holder of $what $id: the suffix is missing.")
-    if (hash == null || !MessageDigest.isEqual(HolderKey.hash(secret).encodeToByteArray(), hash.encodeToByteArray())) {
-        throw NotHolderException("Not the holder of $what $id: the suffix is wrong.")
-    }
+    if (!opens(hash)) throw NotHolderException("Not the holder of $what $id: the suffix is wrong.")
 }
