@@ -4,6 +4,10 @@ Dawr (دور, "turn") lets coding agents take turns on test devices, so two agen
 
 Agents can claim a device, wait for one in a queue, run commands on it and give it back. In the desktop app you see who has what, and you can step in.
 
+## Systems
+
+Dawr is made for macOS. The tests also pass on Linux, where only Android devices are available. Windows is not supported yet: Dawr cannot start and stop commands there, and nobody has tested it.
+
 ## Build and test
 
 You need any JDK from 17 up to start Gradle. It downloads Eclipse Temurin 25 for the build if that is missing.
