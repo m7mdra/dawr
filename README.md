@@ -22,6 +22,8 @@ cli/build/install/dawr/bin/dawr status --json
 
 `./gradlew :app:run` opens the desktop app. `./gradlew :app:createDistributable` builds one that runs without Gradle and without Java on the machine, in `app/build/compose/binaries/main/app`. It is not signed with a certificate.
 
+GitHub runs the tests on macOS, Linux and Windows for each pull request. On Windows some fail, because Dawr cannot start and stop commands there yet, and this does not block a merge.
+
 ## Commands
 
 | Command | What it does |

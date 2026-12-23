@@ -291,7 +291,7 @@ class AcceptanceTest {
         start("claim").finish()
         val ticket = value("ticket", start("claim", "--queue").finish())
         val wait = start("wait", "--ticket", ticket)
-        Thread.sleep(2_000)
+        untilTicketIsSeen()
         wait.kill()
 
         sql("UPDATE tickets SET waiter_seen = waiter_seen - 100")
@@ -300,6 +300,17 @@ class AcceptanceTest {
 
         assertContains(start("status").finish().second, "Queue\n  none")
         assertEquals(7, start("wait", "--ticket", ticket).finish().first)
+    }
+
+    private fun untilTicketIsSeen() {
+        val deadline = System.nanoTime() + 20_000_000_000
+        DriverManager.getConnection("jdbc:sqlite:${home.resolve("ledger.db")}").use { db ->
+            db.createStatement().use { statement ->
+                while (!statement.executeQuery("SELECT 1 FROM tickets WHERE waiter_seen IS NOT NULL").use { it.next() }) {
+                    if (System.nanoTime() < deadline) Thread.sleep(20) else fail("nobody waits")
+                }
+            }
+        }
     }
 
     private fun files(vararg names: String) = names.map { name ->
