@@ -152,6 +152,7 @@ class OtherDevicesTest {
             arrayOf("android", "--sdk", "/sdk", "emulator", "stop", "test"),
             arrayOf("android", "device", "hub", "--device=test"),
             arrayOf("android", "device", "hub", "--device", "TEST"),
+            arrayOf("android", "profiler", "session", "terminate", "--device=test"),
             arrayOf("sh", "-c", "cd app && android emulator stop test"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
 

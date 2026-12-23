@@ -65,7 +65,7 @@ private fun androidUsesDevice(words: List<String>) = when (words.firstOrNull()) 
     "emulator" -> words.getOrNull(1) in setOf("start", "stop", "remove")
     "input" -> words.getOrNull(1) in setOf("tap", "text", "key", "swipe", "scroll")
     "device" -> words.getOrNull(1) == "hub"
-    "profiler" -> words.getOrNull(1) in setOf("systemtrace", "leakcanary") || words.drop(1).take(2) == listOf("heapdump", "capture")
+    "profiler" -> words.getOrNull(1) in setOf("systemtrace", "leakcanary") || words.drop(1).take(2) in setOf(listOf("heapdump", "capture"), listOf("session", "terminate"))
     else -> false
 }
 
