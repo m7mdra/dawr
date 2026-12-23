@@ -6,7 +6,12 @@ plugins {
 
 dependencies {
     implementation(project(":core"))
-    implementation(libs.clikt)
+    implementation(libs.clikt) {
+        // The terminal library brings three ways to ask for the window size. This Java needs only the one without native code.
+        exclude("net.java.dev.jna")
+        exclude("com.github.ajalt.mordant", "mordant-jvm-jna-jvm")
+        exclude("com.github.ajalt.mordant", "mordant-jvm-graal-ffi-jvm")
+    }
     implementation(libs.serialization.json)
 
     testImplementation(kotlin("test"))

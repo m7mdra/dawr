@@ -2,10 +2,7 @@ package dawr.app
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
 import java.time.Clock
 import java.util.logging.Level
@@ -44,11 +43,11 @@ fun main(args: Array<String>) {
     // The driver logs stack traces for errors that the window shows.
     driverLog.level = Level.OFF
     val desk = Desk(DawrHome.resolve(), deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
-    application { App(desk, loginItem(), startHidden = BACKGROUND in args) }
+    application { App(desk, loginItem(), commandLink(), startHidden = BACKGROUND in args) }
 }
 
 @Composable
-private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, startHidden: Boolean) {
+private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, startHidden: Boolean) {
     val state by desk.state.collectAsState()
     val scope = rememberCoroutineScope()
     val tray = rememberTrayState()
@@ -80,7 +79,9 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, startHidden:
         LaunchedEffect(desk) { for (refusal in desk.refusals) messages.showSnackbar(refusal) }
         DeskTheme {
             Box(Modifier.fillMaxSize()) {
-                DeskScreen(state, { action -> scope.launch(Dispatchers.IO) { desk.perform(action) } }) { LoginMenu(loginItem) { messages.showSnackbar(it) } }
+                DeskScreen(state, { action -> scope.launch(Dispatchers.IO) { desk.perform(action) } }) {
+                    OptionsMenu(loginItem, commandLink, ::copyToClipboard) { scope.launch { messages.showSnackbar(it) } }
+                }
                 Messages(messages, Modifier.align(Alignment.BottomCenter))
             }
         }
@@ -94,20 +95,4 @@ private fun onDockClick(show: () -> Unit) {
     if (desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) desktop.addAppEventListener(AppReopenedListener { show() })
 }
 
-@Composable
-private fun LoginMenu(item: LoginItem?, onFailure: suspend (String) -> Unit) {
-    val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
-    var enabled by remember { mutableStateOf(item?.isEnabled() ?: false) }
-    Box {
-        SmallButton("Options") { open = true }
-        DropdownMenu(open, { open = false }) {
-            val text = if (item == null) "Open at login (installed app only)" else if (enabled) "Do not open at login" else "Open at login"
-            DropdownMenuItem({ Text(text, style = Type.body) }, enabled = item != null, onClick = {
-                open = false
-                runCatching { item?.setEnabled(!enabled) }.onFailure { scope.launch { onFailure("Cannot change this: ${it.message}") } }
-                enabled = item?.isEnabled() ?: false
-            })
-        }
-    }
-}
+private fun copyToClipboard(text: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)

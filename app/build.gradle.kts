@@ -1,10 +1,27 @@
+import org.gradle.internal.os.OperatingSystem
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose)
 }
 
+val cli: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
+        attribute(KotlinPlatformType.attribute, KotlinPlatformType.jvm)
+    }
+}
+
 dependencies {
+    cli(project(":cli"))
     implementation(project(":core"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
@@ -29,4 +46,63 @@ compose.desktop {
             macOS.bundleID = "io.github.m7mdra.dawr"
         }
     }
+}
+
+// The `dawr` command goes into the runtime of the app: the packaging keeps the file modes there and signs every library.
+val system: OperatingSystem = OperatingSystem.current()
+val sqliteLibrary = if (system.isMacOsX) "libsqlitejdbc.dylib" else "libsqlitejdbc.so"
+
+if (!system.isWindows) {
+    tasks.withType<AbstractJLinkTask>().configureEach {
+        val jars = files(cli)
+        val script = file("src/cli/dawr")
+        val jdk = javaToolchains.launcherFor(java.toolchain).get()
+        inputs.files(jars, script)
+        doLast { addCommand(destinationDir.get().asFile, jdk.executablePath.asFile, script, jars.files, temporaryDir) }
+    }
+}
+
+fun addCommand(runtime: File, java: File, script: File, jars: Set<File>, home: File) {
+    java.copyTo(runtime.resolve("bin/java")).setExecutable(true, false)
+    val lib = runtime.resolve("cli/lib")
+    jars.forEach { jar -> if (jar.name.startsWith("sqlite-jdbc")) unpackSqlite(jar, lib) else jar.copyTo(lib.resolve(jar.name)) }
+    val classPath = jars.joinToString(":") { "\$cli/lib/${it.name}" }
+    val text = script.readText().replace("@SQLITE@", sqliteLibrary).replace("@CLASSPATH@", classPath)
+    fun command(name: String, text: String) = runtime.resolve("cli/bin/$name").apply {
+        parentFile.mkdirs()
+        writeText(text)
+        setExecutable(true, false)
+    }
+    command("dawr", text)
+    // Java accepts the cache only with the options that made it. With linked classes it would not start on a damaged one.
+    val training = command("training", text.replace("\"-XX:AOTCache=", "-XX:-AOTClassLinking \"-XX:AOTCacheOutput="))
+    home.resolve("ledger").deleteRecursively()
+    val process = ProcessBuilder(training.path, "status", "--json").redirectErrorStream(true)
+        .apply { environment()["DAWR_HOME"] = home.resolve("ledger").path }.start()
+    val output = process.inputStream.bufferedReader().readText()
+    check(process.waitFor() == 0 && lib.resolve("dawr.aot").exists()) { "Java made no cache: $output" }
+    training.delete()
+}
+
+/** Splits the [jar] into its classes and the one library that this system needs. */
+fun unpackSqlite(jar: File, lib: File) {
+    val cpu = System.getProperty("os.arch").replace("amd64", "x86_64")
+    val wanted = "org/sqlite/native/${if (system.isMacOsX) "Mac" else "Linux"}/$cpu/$sqliteLibrary"
+    ZipFile(jar).use { zip ->
+        lib.resolve(sqliteLibrary).writeBytes(zip.getInputStream(checkNotNull(zip.getEntry(wanted)) { "No $wanted" }).readBytes())
+        ZipOutputStream(lib.resolve(jar.name).outputStream()).use { classes ->
+            zip.entries().asSequence().filterNot { it.name.startsWith("org/sqlite/native/") }.forEach { entry ->
+                classes.putNextEntry(ZipEntry(entry.name).apply { time = entry.time })
+                zip.getInputStream(entry).copyTo(classes)
+            }
+        }
+    }
+}
+
+// The tests start the command of the packaged app.
+tasks.test {
+    val runtime = tasks.withType<AbstractJLinkTask>()
+    dependsOn(runtime)
+    inputs.files(runtime)
+    doFirst { systemProperty("dawr.runtime", runtime.single().destinationDir.get().asFile.path) }
 }
