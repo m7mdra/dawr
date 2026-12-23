@@ -4,19 +4,24 @@ import dawr.core.ProcessRef
 import dawr.core.toolControl
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.io.TempDir
 import java.io.FileInputStream
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.io.path.Path
+import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 class SystemCommandRunnerTest {
     private val runner = SystemCommandRunner(timeout = Duration.ofSeconds(2))
@@ -165,6 +170,19 @@ class SystemCommandRunnerTest {
 
         files.forEach { it.close() }
         assertTrue(open.size < 8, "$open")
+    }
+
+    @Test
+    fun `an emulator that stays gets no open file of this process either`(@TempDir temp: Path) {
+        val files = List(20) { FileInputStream("/dev/null") }
+        val log = temp.resolve("log")
+
+        startDetached(listOf("/bin/sh", "-c", "ls /dev/fd; echo done"), log)
+
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!log.exists() || "done" !in log.readText()) if (System.nanoTime() < deadline) Thread.sleep(20) else fail("no log")
+        files.forEach { it.close() }
+        assertTrue(log.readText().lines().size < 10, log.readText())
     }
 
     @Test
