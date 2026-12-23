@@ -214,6 +214,8 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 
 The window shows a card for each device, the queue and the last events. Real devices are in one section, emulators and simulators in another, and an icon on each card shows the platform. The tray icon shows how many tickets wait. Closing the window leaves the app in the tray.
 
+Drag the gaps around the queue and the events to change their size, or hide both with the button at the top. The app keeps that until you quit it.
+
 While the app runs, it ends idle leases and hands free devices to the queue, so nothing waits for the next `dawr` command. The CLI works the same without it.
 
 These actions exist only in the app. An agent has no command for them.
