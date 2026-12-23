@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,23 +36,25 @@ import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import javax.swing.WindowConstants
 
-/** The first device of a person that somebody asks for. [later] holds the tickets whose request the person put off. */
-fun Board.asked(later: Set<Long>): Card? = cards.firstOrNull { it.lease?.ofPerson == true && it.request != null && it.request?.ticketId !in later }
+/** The first device of a person that somebody asks for. */
+fun Board.asked(): Card? = cards.firstOrNull { it.lease?.ofPerson == true && it.request != null }
 
 /** Opens above all other windows when somebody asks for a device of the person. A notification needs a permission that the person may have missed. */
 @Composable
 fun RequestWindow(board: Board?, onAction: (Action) -> Unit) {
-    var later by remember { mutableStateOf(emptySet<Long>()) }
-    val card = board?.asked(later) ?: return
+    val card = board?.asked() ?: return
     val request = card.request ?: return
-    val putOff = { later = later + request.ticketId }
     key(request.ticketId) {
-        SwingWindow(visible = true, create = { requestWindow(request, card, putOff) }, dispose = ComposeWindow::dispose) {
-            DeskTheme { RequestPanel(card, request, onAction, putOff) }
+        SwingWindow(visible = true, create = { requestWindow(request, card) { onAction(noByClosing(request)) } }, dispose = ComposeWindow::dispose) {
+            DeskTheme { RequestPanel(card, request, onAction) }
         }
     }
 }
+
+/** The person answers with yes or no, so closing the window is a no. */
+internal fun noByClosing(request: Request) = Action.Decline(request.leaseId, "no reason given")
 
 private fun requestWindow(request: Request, card: Card, onClose: () -> Unit) = ComposeWindow().apply {
     title = "${request.owner} asks for ${card.device.name}"
@@ -61,6 +62,8 @@ private fun requestWindow(request: Request, card: Card, onClose: () -> Unit) = C
     // The person may be typing somewhere else.
     isAutoRequestFocus = false
     isResizable = false
+    // It goes when the board shows the answer.
+    defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
     setSize(WIDTH, HEIGHT)
     val screen = (MouseInfo.getPointerInfo()?.device ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice).defaultConfiguration
     location = centerOf(screen.bounds, Toolkit.getDefaultToolkit().getScreenInsets(screen), size)
@@ -76,7 +79,7 @@ internal fun centerOf(screen: Rectangle, taken: Insets, size: Dimension) = Point
 )
 
 @Composable
-fun RequestPanel(card: Card, request: Request, onAction: (Action) -> Unit, onLater: () -> Unit) {
+fun RequestPanel(card: Card, request: Request, onAction: (Action) -> Unit) {
     var message by remember(request.ticketId) { mutableStateOf("") }
     Column(Modifier.fillMaxSize().background(colors.background).padding(16.dp), Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -95,8 +98,6 @@ fun RequestPanel(card: Card, request: Request, onAction: (Action) -> Unit, onLat
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton("Give it back", colors.free) { onAction(Action.Release(request.leaseId)) }
             SmallButton("Decline", enabled = message.isNotBlank()) { onAction(Action.Decline(request.leaseId, message.trim())) }
-            Spacer(Modifier.weight(1f))
-            SmallButton("Later", colors.muted, onClick = onLater)
         }
     }
 }

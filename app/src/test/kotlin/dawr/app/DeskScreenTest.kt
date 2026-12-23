@@ -209,29 +209,27 @@ class DeskScreenTest {
 
     @Test
     fun `the window of a request has everything that an answer needs`() = runComposeUiTest {
-        val actions = mutableListOf<Any>()
+        val actions = mutableListOf<Action>()
         val request = Request(7, 3, "payments", "one short test", NOW - 5)
-        setContent { DeskTheme(inDark = false) { RequestPanel(Card(device(), lease("human"), null, null, request), request, actions::add) { actions += "later" } } }
+        setContent { DeskTheme(inDark = false) { RequestPanel(Card(device(), lease("human"), null, null, request), request, actions::add) } }
 
         onNodeWithText("payments asks for Pixel").assertIsDisplayed()
         onNodeWithText("one short test").assertIsDisplayed()
         onNodeWithText("Decline").assertIsNotEnabled()
         onNode(hasSetTextAction()).performTextInput(" ten more minutes ")
-        listOf("Decline", "Give it back", "Later").forEach { click(it) }
+        listOf("Decline", "Give it back").forEach { click(it) }
 
-        assertEquals(listOf(Action.Decline(7, "ten more minutes"), Action.Release(7), "later"), actions)
+        assertEquals(listOf(Action.Decline(7, "ten more minutes"), Action.Release(7)), actions)
+        assertEquals(Action.Decline(7, "no reason given"), noByClosing(request))
     }
 
     @Test
-    fun `a request opens a window only for a person, until it is put off`() {
+    fun `a request opens a window only for a person`() {
         val request = Request(7, 3, "payments", "one short test", NOW - 5)
         val card = Card(device(), lease("human"), null, null, request)
 
-        assertEquals(card, board(Card(device(), lease(), null, null, request), card).asked(emptySet()))
-        assertEquals(null, board(card).asked(later = setOf(3)))
-        val next = card.copy(request = request.copy(ticketId = 4))
-        assertEquals(next, board(next).asked(later = setOf(3)))
-        assertEquals(null, board(card.copy(request = null)).asked(emptySet()))
+        assertEquals(card, board(Card(device(), lease(), null, null, request), card).asked())
+        assertEquals(null, board(card.copy(request = null)).asked())
     }
 
     @Test
