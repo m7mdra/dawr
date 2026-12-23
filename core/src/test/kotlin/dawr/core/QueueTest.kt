@@ -51,6 +51,23 @@ class QueueTest {
     private fun Ledger.eventTypes() = status(100).events.map { it.type }.reversed()
 
     @Test
+    fun `a ticket that a person moved stays in front when old events are deleted`() = withLedger { ledger ->
+        val later = 100L + 31 * 24 * 60 * 60
+        ledger.device("one")
+        ledger.hold()
+        ledger.cancelAsPerson(ledger.join("gone").id, now = 100)
+        val moved = ledger.join("moved")
+        ledger.moveToFront(moved.id, now = 100)
+        ledger.write { it.execute("UPDATE leases SET last_activity = ?", later) }
+        ledger.waiting(moved, now = 100)
+
+        ledger.reap(now = later)
+
+        assertEquals(setOf("holder", "moved"), ledger.status(100).events.map { it.owner }.toSet())
+        assertEquals(listOf("queued", "moved_to_front"), ledger.status(100).events.filter { it.ticketId == moved.id }.map { it.type }.reversed())
+    }
+
+    @Test
     fun `a claim joins the queue only when a match is held`() = withLedger { ledger ->
         assertIs<ClaimResult.NoMatch>(ledger.claim("a", queue = true))
         ledger.device("one")
