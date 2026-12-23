@@ -35,6 +35,10 @@ import dawr.core.Request
 import dawr.core.Ticket
 import dawr.core.Want
 import dawr.core.WantedKind
+import java.awt.Dimension
+import java.awt.Insets
+import java.awt.Point
+import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -228,6 +232,14 @@ class DeskScreenTest {
         val next = card.copy(request = request.copy(ticketId = 4))
         assertEquals(next, board(next).asked(later = setOf(3)))
         assertEquals(null, board(card.copy(request = null)).asked(emptySet()))
+    }
+
+    @Test
+    fun `the window of a request opens in the center of its screen`() {
+        val size = Dimension(400, 200)
+
+        assertEquals(Point(500, 380), centerOf(Rectangle(0, 0, 1400, 1000), Insets(40, 0, 80, 0), size))
+        assertEquals(Point(-1130, 160), centerOf(Rectangle(-1920, -200, 1920, 960), Insets(0, 60, 40, 0), size))
     }
 
     @Test

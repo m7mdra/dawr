@@ -28,8 +28,12 @@ import dawr.core.Board
 import dawr.core.Card
 import dawr.core.MAX_REQUEST_TEXT
 import dawr.core.Request
+import java.awt.Dimension
 import java.awt.GraphicsEnvironment
+import java.awt.Insets
 import java.awt.MouseInfo
+import java.awt.Point
+import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
@@ -59,12 +63,17 @@ private fun requestWindow(request: Request, card: Card, onClose: () -> Unit) = C
     isResizable = false
     setSize(WIDTH, HEIGHT)
     val screen = (MouseInfo.getPointerInfo()?.device ?: GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice).defaultConfiguration
-    val taken = Toolkit.getDefaultToolkit().getScreenInsets(screen)
-    setLocation(screen.bounds.x + screen.bounds.width - taken.right - WIDTH - MARGIN, screen.bounds.y + taken.top + MARGIN)
+    location = centerOf(screen.bounds, Toolkit.getDefaultToolkit().getScreenInsets(screen), size)
     addWindowListener(object : WindowAdapter() {
         override fun windowClosing(event: WindowEvent) = onClose()
     })
 }
+
+/** Where a window of this [size] is in the center of a screen, without the parts [taken] by the menu bar and the Dock. */
+internal fun centerOf(screen: Rectangle, taken: Insets, size: Dimension) = Point(
+    screen.x + taken.left + (screen.width - taken.left - taken.right - size.width) / 2,
+    screen.y + taken.top + (screen.height - taken.top - taken.bottom - size.height) / 2,
+)
 
 @Composable
 fun RequestPanel(card: Card, request: Request, onAction: (Action) -> Unit, onLater: () -> Unit) {
@@ -94,4 +103,3 @@ fun RequestPanel(card: Card, request: Request, onAction: (Action) -> Unit, onLat
 
 private const val WIDTH = 420
 private const val HEIGHT = 250
-private const val MARGIN = 12
