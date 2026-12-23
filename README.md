@@ -168,7 +168,7 @@ The holder sees a request in four places:
 
 - after its next `dawr exec`
 - in `dawr requests LEASE`
-- in `dawr requests LEASE --wait`, which ends when somebody asks. An agent runs it in the background to hear of a request between its commands
+- in `dawr requests LEASE --wait`, which ends when somebody asks. An agent runs it in the background to hear of a request between its commands. It also ends when the agent releases the lease, and exits 7 when the lease ends in another way
 - in Claude Code with the guard installed, next to the result of its next shell command
 
 Dawr cannot interrupt an agent, so a request can stay unread for a while. `dawr status` shows whether the holder has seen it. When several agents share one Claude Code session, the request goes only to the one that has used the key of the lease.

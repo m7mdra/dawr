@@ -13,6 +13,7 @@ import dawr.core.Ledger
 import dawr.core.MAX_REQUEST_TEXT
 import dawr.core.NoRequestException
 import dawr.core.Request
+import dawr.core.UnknownLeaseException
 import dawr.core.decline
 import dawr.core.held
 import dawr.core.request
@@ -37,7 +38,7 @@ internal class RequestsCommand(
     private val out: (String) -> Unit,
 ) : CliktCommand("requests") {
     private val key by leaseArgument()
-    private val wait by option("--wait", help = "Wait until somebody asks. Run it as a background command").flag()
+    private val wait by option("--wait", help = "Wait until somebody asks or you release the lease. Run it as a background command").flag()
     private val json by option("--json", help = "Print JSON").flag()
 
     override fun help(context: Context) = "Shows who asks for the device of a lease, and why."
@@ -45,9 +46,16 @@ internal class RequestsCommand(
     override fun run() = asHolder(key) {
         openLedger().use { ledger ->
             val device = ledger.held(key, now()).device
-            val request = next(ledger)
+            var nobody = "Nobody asks for lease ${key.id}."
+            val request = try {
+                next(ledger)
+            } catch (ended: UnknownLeaseException) {
+                if (!wait || !ended.released) throw ended
+                nobody = "Lease ${key.id} was released."
+                null
+            }
             request?.let { ledger.takeRequest(it.leaseId, now()) }
-            out(if (json) request.toJson() else request?.toText(device.id, "$key") ?: "Nobody asks for lease ${key.id}.")
+            out(if (json) request.toJson() else request?.toText(device.id, "$key") ?: nobody)
         }
     }
 

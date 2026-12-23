@@ -2,8 +2,8 @@ package dawr.core
 
 import java.sql.Connection
 
-/** [takenOver] is set for the holder of a lease that a person took over. */
-class UnknownLeaseException(message: String, val takenOver: TakenOver? = null) : Exception(message)
+/** [takenOver] is set for the holder of a lease that a person took over. [released] is true when the holder ended it. */
+class UnknownLeaseException(message: String, val takenOver: TakenOver? = null, val released: Boolean = false) : Exception(message)
 
 /** Resets the idle timer. */
 fun Ledger.renew(key: HolderKey, now: Long): Lease = asHolder(key, now) { db, lease ->
@@ -62,8 +62,10 @@ internal fun <T> Ledger.asHolder(key: HolderKey, now: Long, mayBeEnding: Boolean
             it.getString("token_hash") to it.getString("end_reason")?.let { reason -> ending(reason, it.getString("end_message")) }
         }.firstOrNull() ?: throw UnknownLeaseException("There is no lease ${key.id}.")
         key.check("lease", hash)
-        val lease = activeLeases(db).firstOrNull { it.id == key.id } ?: throw UnknownLeaseException("Lease ${key.id} has ended: $reason.", takenOver(db, key.id))
-        if (lease.ending && !mayBeEnding) throw UnknownLeaseException("Lease ${key.id} is ending: $reason.")
+        // The release of a person comes with a message.
+        val released = reason == "released" || reason == "released_now"
+        val lease = activeLeases(db).firstOrNull { it.id == key.id } ?: throw UnknownLeaseException("Lease ${key.id} has ended: $reason.", takenOver(db, key.id), released)
+        if (lease.ending && !mayBeEnding) throw UnknownLeaseException("Lease ${key.id} is ending: $reason.", released = released)
         block(db, lease)
     }
 }
