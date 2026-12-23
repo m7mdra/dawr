@@ -200,6 +200,23 @@ class AcceptanceTest {
         assertTrue(looks < 8, "$looks looks")
     }
 
+    @Test
+    fun `a look that is asked to stop takes its tools with it and claims nothing`() {
+        assumeTrue("posix" in temp.fileSystem.supportedFileAttributeViews())
+        onePhone()
+        assertEquals(0, start("list").finish().first)
+        fake(tools, "emulator", "sleep 50 & echo $! > '$temp/child'; echo $$ > '$temp/tool'; wait")
+        val claim = start("claim")
+        val pids = files("child", "tool")
+        assertTrue(pids.all(::runs))
+
+        claim.ask()
+
+        assertEquals(143 to "", claim.finish())
+        assertEquals(emptyList(), pids.filter(::runs))
+        assertContains(start("status").finish().second, "Leases\n  none")
+    }
+
     private fun onePhone() = fake(
         tools, "adb",
         """

@@ -1,18 +1,26 @@
 package dawr.core.discovery
 
+import dawr.core.ProcessRef
+import dawr.core.toolControl
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
+import java.io.FileInputStream
 import java.nio.file.Files
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.io.path.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SystemCommandRunnerTest {
     private val runner = SystemCommandRunner(timeout = Duration.ofSeconds(2))
+    private val processes = toolControl()
 
     private fun sh(script: String) = runner.run(listOf("/bin/sh", "-c", script))
 
@@ -63,6 +71,70 @@ class SystemCommandRunnerTest {
     }
 
     @Test
+    fun `after a stop no tool is left, none starts and nobody goes on`() {
+        val marker = "47.${System.nanoTime() % 100_000_000}"
+        val tools = RunningTools()
+        val runner = SystemCommandRunner(tools = tools)
+        fun caller(seconds: String) = thread(isDaemon = true) { runCatching { runner.run(listOf("/bin/sh", "-c", "sleep $seconds; true")) } }
+        fun runs(seconds: String) = ProcessHandle.allProcesses().anyMatch { "sleep $seconds" in it.info().commandLine().orElse("") }
+        val callers = List(3) { caller("$marker$it") }
+        while (!(0..2).all { runs("$marker$it") }) Thread.sleep(20)
+
+        tools.stop()
+        val late = caller("${marker}9")
+
+        Thread.sleep(500)
+        assertFalse(runs(marker))
+        assertTrue((callers + late).all { it.isAlive })
+        (callers + late).forEach { it.interrupt() }
+    }
+
+    @Test
+    fun `a stop also gets the children that a tool is just starting`() {
+        val marker = "47.${System.nanoTime() % 100_000_000}"
+        val script = "i=0; while [ \$i -lt 40 ]; do sleep $marker & i=\$((i+1)); done; wait"
+        repeat(20) { round ->
+            val tools = RunningTools()
+            tools.start { processes.start(listOf("/bin/sh", "-c", script), System.getenv()) }
+            Thread.sleep(5L + round)
+
+            tools.stop()
+        }
+
+        Thread.sleep(200)
+        val left = ProcessHandle.allProcesses().filter { marker in it.info().commandLine().orElse("") }.toList()
+        left.forEach { it.destroyForcibly() }
+        assertEquals(0, left.size)
+    }
+
+    @Test
+    fun `a start that hangs does not hold up a stop, and its tool ends as well`() {
+        val tools = RunningTools()
+        val begun = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val tool = AtomicReference<ProcessRef>()
+        val caller = thread(isDaemon = true) {
+            tools.start {
+                begun.countDown()
+                goOn.await()
+                processes.start(listOf("/bin/sh", "-c", "sleep 47; true"), System.getenv()).also(tool::set)
+            }
+        }
+        begun.await()
+
+        // A thread that waits for a lock cannot be interrupted, so the test does not wait for it.
+        val stop = thread(isDaemon = true) { tools.stop() }
+        stop.join(5_000)
+        val stopped = !stop.isAlive
+        goOn.countDown()
+
+        assertTrue(stopped)
+        while (tool.get()?.let(processes::isAlive) != false) Thread.sleep(20)
+        assertTrue(caller.isAlive)
+        caller.interrupt()
+    }
+
+    @Test
     fun `a tool that hangs is stopped with its children`() {
         val marker = "3${System.nanoTime() % 100_000_000}"
 
@@ -82,6 +154,17 @@ class SystemCommandRunnerTest {
         val took = seconds { assertEquals("started\n", sh("sleep 4 & echo started")) }
 
         assertTrue(took < 1.5, "took $took seconds")
+    }
+
+    /** Whoever waits for such a file would wait for a server that the tool leaves behind. */
+    @Test
+    fun `a tool gets no open file of this process`() {
+        val files = List(20) { FileInputStream("/dev/null") }
+
+        val open = sh("ls /dev/fd").trim().lines()
+
+        files.forEach { it.close() }
+        assertTrue(open.size < 8, "$open")
     }
 
     @Test
