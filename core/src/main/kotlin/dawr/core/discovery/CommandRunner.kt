@@ -1,11 +1,18 @@
 package dawr.core.discovery
 
+import dawr.core.CannotRunException
+import dawr.core.OutputFiles
 import dawr.core.PosixProcesses
+import dawr.core.ProcessControl
+import dawr.core.ProcessRef
+import dawr.core.mapAtOnce
+import dawr.core.toolControl
 import java.io.File
-import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.io.path.createTempFile
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
@@ -20,22 +27,40 @@ fun interface CommandRunner {
 
 /** The tools that run now. They stop when this process is asked to stop. */
 class RunningTools {
-    private val running = mutableSetOf<Process>()
+    private val lock = ReentrantLock()
+    private val noneStarts = lock.newCondition()
+    private val running = mutableSetOf<ProcessRef>()
+    private var starting = 0
     private var stopping = false
 
-    fun start(begin: () -> Process): Process = unlessStopping { begin().also(running::add) }
+    /** [begin] runs without the lock, because a start can hang and [stop] must not wait for it. */
+    fun start(begin: () -> ProcessRef): ProcessRef {
+        unlessStopping { starting++ }
+        var tool: ProcessRef? = null
+        try {
+            return begin().also { tool = it }
+        } finally {
+            val late = lock.withLock { tool?.let(running::add); stopping }
+            if (late) tool?.let(::kill)
+            lock.withLock { if (--starting == 0) noneStarts.signalAll() }
+            unlessStopping {}
+        }
+    }
 
-    fun ended(tool: Process) = unlessStopping { running -= tool }
+    fun ended(tool: ProcessRef) = unlessStopping { running -= tool }
 
-    @Synchronized
+    /** Gives tools that are just starting a second, so that they end as well. */
     fun stop() {
-        stopping = true
-        running.forEach(::kill)
+        lock.withLock { stopping = true; running.toList() }.mapAtOnce(::kill)
+        lock.withLock {
+            var left = TimeUnit.SECONDS.toNanos(1)
+            while (starting > 0 && left > 0) left = noneStarts.awaitNanos(left)
+        }
     }
 
     /** Never returns after a stop: a claim must not go on with what the other tools have found. */
     private fun <T> unlessStopping(block: () -> T): T {
-        synchronized(this) { if (!stopping) return block() }
+        lock.withLock { if (!stopping) return block() }
         while (true) Thread.sleep(Long.MAX_VALUE)
     }
 
@@ -44,10 +69,7 @@ class RunningTools {
     }
 }
 
-private fun kill(tool: Process) {
-    tool.descendants().forEach { it.destroyForcibly() }
-    tool.destroyForcibly()
-}
+private fun kill(tool: ProcessRef) = toolControl().stop(tool, Duration.ZERO)
 
 class SystemCommandRunner(
     private val timeout: Duration = Duration.ofSeconds(20),
@@ -55,30 +77,29 @@ class SystemCommandRunner(
 ) : CommandRunner {
     override fun run(command: List<String>): String = withTempFile { output ->
         withTempFile { errors ->
-            val process = tools.start { start(command, output, errors) }
-            val finished = try {
-                process.outputStream.close()
-                process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS).also { if (!it) kill(process) }
+            val control = toolControl()
+            // Files, not pipes: a server that the tool leaves behind, such as adb's, keeps its pipes open.
+            val tool = tools.start { control.start(command, OutputFiles(output, errors)) }
+            val exitCode = try {
+                control.waitFor(tool, timeout).also { if (it == null) kill(tool) }
             } catch (stopped: InterruptedException) {
-                kill(process)
+                kill(tool)
                 throw stopped
             } finally {
-                tools.ended(process)
-            }
-            if (!finished) throw ToolFailedException("no answer in ${timeout.toSeconds()} seconds")
-            if (process.exitValue() != 0) {
+                tools.ended(tool)
+            } ?: throw ToolFailedException("no answer in ${timeout.toSeconds()} seconds")
+            if (exitCode != 0) {
                 val reason = (errors.readText().lines() + output.readText().lines()).firstOrNull { it.isNotBlank() }
-                throw ToolFailedException("exit code ${process.exitValue()}" + reason?.let { ": ${it.trim()}" }.orEmpty(), process.exitValue())
+                throw ToolFailedException("exit code $exitCode" + reason?.let { ": ${it.trim()}" }.orEmpty(), exitCode)
             }
             output.readText()
         }
     }
 
-    // Files, not pipes: a server that the tool leaves behind, such as adb's, keeps its pipes open.
-    private fun start(command: List<String>, output: Path, errors: Path): Process =
+    private fun ProcessControl.start(command: List<String>, files: OutputFiles) =
         try {
-            ProcessBuilder(command).redirectOutput(output.toFile()).redirectError(errors.toFile()).start()
-        } catch (failure: IOException) {
+            start(command, System.getenv(), files)
+        } catch (failure: CannotRunException) {
             throw ToolFailedException("it did not start: ${failure.message}")
         }
 }

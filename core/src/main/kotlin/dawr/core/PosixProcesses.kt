@@ -25,9 +25,9 @@ internal class PosixProcesses(private val session: () -> Boolean = { !Posix.isTe
     private val exitCodes = ConcurrentHashMap<Long, CompletableFuture<Int>>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
-    override fun start(command: List<String>, env: Map<String, String>): ProcessRef {
+    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?): ProcessRef {
         val ownSession = session()
-        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownSession)
+        val (pid, error) = Posix.spawn(command, env.map { (name, value) -> "$name=$value" }, ownSession, files)
         if (error == 0) {
             val process = refOf(pid.toLong())
             if (!ownSession) trees[process.pid] = treeOf(process)
@@ -111,6 +111,8 @@ private object Posix {
     const val ENOENT = 2
     private const val EINTR = 4
     private const val SETSIGMASK = 8
+    private const val READ_ONLY = 0
+    private const val WRITE_ONLY = 1
 
     private val linux = System.getProperty("os.name") == "Linux"
     private val SETSID = if (linux) 0x80 else 0x400
@@ -129,6 +131,9 @@ private object Posix {
     private val attrDestroy by lazy { find("posix_spawnattr_destroy", ADDRESS) }
     private val attrMask by lazy { find("posix_spawnattr_setsigmask", ADDRESS, ADDRESS) }
     private val attrFlags by lazy { find("posix_spawnattr_setflags", ADDRESS, JAVA_SHORT) }
+    private val filesInit by lazy { find("posix_spawn_file_actions_init", ADDRESS) }
+    private val filesDestroy by lazy { find("posix_spawn_file_actions_destroy", ADDRESS) }
+    private val filesOpen by lazy { find("posix_spawn_file_actions_addopen", ADDRESS, JAVA_INT, ADDRESS, JAVA_INT, JAVA_INT) }
     private val spawnp by lazy { find("posix_spawnp", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS) }
     private val waitpid by lazy { findWithErrno("waitpid", JAVA_INT, ADDRESS, JAVA_INT) }
     private val kill by lazy { find("kill", JAVA_INT, JAVA_INT) }
@@ -137,21 +142,29 @@ private object Posix {
     private val getpgid by lazy { find("getpgid", JAVA_INT) }
 
     /** Returns the pid and an error number, which is 0 when the command runs. */
-    fun spawn(command: List<String>, env: List<String>, ownSession: Boolean): Pair<Int, Int> = Arena.ofConfined().use { arena ->
+    fun spawn(command: List<String>, env: List<String>, ownSession: Boolean, files: OutputFiles?): Pair<Int, Int> = Arena.ofConfined().use { arena ->
         // Large enough for the types of both systems.
         val attributes = arena.allocate(512, 16)
+        val opened = arena.allocate(512, 16)
         val noSignals = arena.allocate(128, 16)
         val pid = arena.allocate(JAVA_INT)
         attrInit.invokeWithArguments(attributes)
+        filesInit.invokeWithArguments(opened)
         try {
+            if (files != null) {
+                filesOpen.invokeWithArguments(opened, 0, arena.allocateFrom("/dev/null"), READ_ONLY, 0)
+                filesOpen.invokeWithArguments(opened, 1, arena.allocateFrom("${files.output}"), WRITE_ONLY, 0)
+                filesOpen.invokeWithArguments(opened, 2, arena.allocateFrom("${files.errors}"), WRITE_ONLY, 0)
+            }
             // The JVM blocks some signals, and a command would inherit that.
             attrMask.invokeWithArguments(attributes, noSignals)
             attrFlags.invokeWithArguments(attributes, (if (ownSession) SETSID or SETSIGMASK else SETSIGMASK).toShort())
             val error = spawnp.invokeWithArguments(
-                pid, arena.allocateFrom(command.first()), MemorySegment.NULL, attributes, strings(arena, command), strings(arena, env),
+                pid, arena.allocateFrom(command.first()), opened, attributes, strings(arena, command), strings(arena, env),
             ) as Int
             pid.get(JAVA_INT, 0) to error
         } finally {
+            filesDestroy.invokeWithArguments(opened)
             attrDestroy.invokeWithArguments(attributes)
         }
     }

@@ -30,12 +30,15 @@ data class ProcessRef(val pid: Long, val startedAt: Long)
 /** [exitCode] is the one that a shell gives: 127 when there is no such command, 126 when it cannot run. */
 class CannotRunException(message: String, val exitCode: Int) : Exception(message)
 
+/** Two files that exist. */
+class OutputFiles(val output: Path, val errors: Path)
+
 interface ProcessControl {
     /**
      * Starts a command with the input, output and errors of this process. Where there are sessions it gets
-     * its own, so [stop] reaches everything it starts.
+     * its own, so [stop] reaches everything it starts. With [files] it reads nothing and writes there.
      */
-    fun start(command: List<String>, env: Map<String, String>): ProcessRef
+    fun start(command: List<String>, env: Map<String, String>, files: OutputFiles? = null): ProcessRef
 
     /**
      * The exit code of a command that this object started, or null when it still runs after [limit].
@@ -56,7 +59,12 @@ interface ProcessControl {
     fun stop(process: ProcessRef, grace: Duration): ProcessRef?
 }
 
-fun processControl(): ProcessControl = if (System.getProperty("os.name").startsWith("Windows")) JavaProcesses() else PosixProcesses()
+fun processControl(): ProcessControl = if (windows) JavaProcesses() else PosixProcesses()
+
+/** For the tools that Dawr itself runs. They are never part of the terminal. */
+internal fun toolControl(): ProcessControl = if (windows) JavaProcesses() else PosixProcesses { true }
+
+private val windows = System.getProperty("os.name").startsWith("Windows")
 
 interface LoginItem {
     fun isEnabled(): Boolean

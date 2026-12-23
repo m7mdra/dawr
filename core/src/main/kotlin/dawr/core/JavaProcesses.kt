@@ -9,11 +9,12 @@ internal class JavaProcesses : ProcessControl {
     private val started = ConcurrentHashMap<Long, Process>()
     private val trees = ConcurrentHashMap<Long, ProcessTree>()
 
-    override fun start(command: List<String>, env: Map<String, String>): ProcessRef {
-        val builder = ProcessBuilder(command).inheritIO()
+    override fun start(command: List<String>, env: Map<String, String>, files: OutputFiles?): ProcessRef {
+        val builder = ProcessBuilder(command)
+        if (files == null) builder.inheritIO() else builder.redirectOutput(files.output.toFile()).redirectError(files.errors.toFile())
         builder.environment().run { clear(); putAll(env) }
         val process = try {
-            builder.start()
+            builder.start().also { if (files != null) it.outputStream.close() }
         } catch (failure: IOException) {
             throw CannotRunException("Cannot run ${command.first()}: ${failure.message}", 127)
         }
