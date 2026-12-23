@@ -34,9 +34,10 @@ private fun denial(call: ToolCall): String? {
 private fun setsHome(word: String) = word.startsWith("DAWR_HOME=")
 
 private fun noLease(call: ToolCall, platform: String?, hint: String = ""): String {
-    val line = call.shown.joinToString(" ").replace(Regex("\\s+"), " ")
-    // The event log keeps this sentence, so hide the keys before a cut can split one.
-    val command = shorten(hideSecrets(line), SHOWN_CHARS)
+    val line = call.shown.joinToString(" ").replace(blanks, " ")
+    // The event log keeps this sentence. The quotes show where a secret ends, and a cut must not split one.
+    val words = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
+    val command = shorten(hideSecrets(words.replace(blanks, " ")), SHOWN_CHARS)
     if (call.tool == "adb" && "kill-server" in call.args) return "`$command` cuts off every other agent. Do not run it."
     val starts = call.tool == "emulator" || call.tool == "simctl" && "boot" in call.args
     val then = if (starts) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(line, SHOWN_CHARS)}"
@@ -44,4 +45,7 @@ private fun noLease(call: ToolCall, platform: String?, hint: String = ""): Strin
     return "No lease for `$command`. Run `dawr claim$filter --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `$then`.$hint Do not work around this."
 }
 
+/** Not a variable, which means something else in quotes. */
+private val needsQuotes = Regex("""[\s"'`;|&()\\]""")
+private val blanks = Regex("\\s+")
 private const val SHOWN_CHARS = 120

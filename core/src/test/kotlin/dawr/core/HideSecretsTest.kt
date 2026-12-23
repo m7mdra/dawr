@@ -28,6 +28,15 @@ class HideSecretsTest {
         """curl -d "{\"password\": \"hunter2\"}"""" to """curl -d "{\"password\": ***}"""",
         """sh -c 'login --password '\''a b'\'' --user sam'""" to "sh -c 'login --password *** --user sam'",
         "TEST_PIN=1234 ./suite.sh --pin 1234 --spinner on" to "TEST_PIN=*** ./suite.sh --pin *** --spinner on",
+        """sh -c 'login --password my\ hunter2 --user sam'""" to "sh -c 'login --password *** --user sam'",
+        "DB_PASS=hunter2 ./suite.sh --pass hunter2" to "DB_PASS=*** ./suite.sh --pass ***",
+        "keytool -list -storepass hunter2 -keystore a.jks" to "keytool -list -storepass *** -keystore a.jks",
+        "curl -u sam:hunter2 https://a.b" to "curl -u sam:*** https://a.b",
+        "login --password=a}b --user sam" to "login --password=*** --user sam",
+        "sshpass -p hunter2 ssh a" to "sshpass -p *** ssh a",
+        "adb shell locksettings set-pin 1234" to "adb shell locksettings set-pin ***",
+        "adb shell locksettings set-pin --old 1234 5678" to "adb shell locksettings set-pin --old *** ***",
+        "adb shell locksettings clear --old 1234" to "adb shell locksettings clear --old ***",
         "maestro test -e PASSCODE=1234 login.yaml" to "maestro test -e PASSCODE=*** login.yaml",
     )
 
@@ -36,6 +45,7 @@ class HideSecretsTest {
         "adb shell input text hunter2" to "adb shell input text ***",
         "adb shell input keyboard text 'hunter2'" to "adb shell input keyboard text ***",
         "adb shell \"input text hunter2 && input keyevent 66\"" to "adb shell \"input text *** && input keyevent 66\"",
+        """adb shell 'input text my\ secret\;1 && ls'""" to "adb shell 'input text *** && ls'",
         "adb shell input text my secret; ls" to "adb shell input text ***; ls",
         """adb shell 'input text '\''two words'\'' && ls'""" to "adb shell 'input text *** && ls'",
         """adb shell 'input text "two words"'""" to "adb shell 'input text ***'",
@@ -62,12 +72,15 @@ class HideSecretsTest {
         "adb install /tmp/a@b/app.apk",
         "cat tokens.txt secrets/list",
         "a basic check of everything",
+        "suite 3 of 12, pass: 40, fail: 2",
+        "docker run -u root image",
+        "adb shell locksettings get-disabled",
         "./gradlew :core:secrets:connectedDebugAndroidTest",
     ).forEach { assertEquals(it, hideSecrets(it)) }
 
     @Test
     fun `a very long line takes no time and no stack`() {
-        val hard = listOf("a", "token", "--a-", "\\\"", "'\\''", "\"password\": \"\\", "input text ", "-e ", "x ", "://a:")
+        val hard = listOf("a", "token", "--a-", "\\\"", "'\\''", "\"password\": \"\\", "input text ", "-e ", "x ", "://a:", "-u a", "A_PASS", "--a-pass ", "\\ ", "token=\\a", "input text \\a ", "locksettings a --old ")
         hard.forEach { part ->
             val line = part.repeat(200_000 / part.length)
             assertTimeoutPreemptively(Duration.ofSeconds(5)) { hideSecrets(line) }

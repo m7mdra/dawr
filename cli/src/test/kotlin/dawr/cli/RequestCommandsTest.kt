@@ -412,6 +412,23 @@ class RequestCommandsTest {
     }
 
     @Test
+    fun `no part of a password is recorded, however a blocked command quotes it`() {
+        hold("login-tests")
+        listOf(
+            """adb shell input text 'P@ss;hunter2'""",
+            """adb shell am start --es password 'my hunter2'""",
+            """adb shell login --password='two hunter2'""",
+            """adb shell login --password 'it'\''s hunter2'""",
+            """adb shell 'login --password my\ hunter2 --user sam'""",
+            """adb shell input text "it's hunter2"""",
+        ).forEach { command -> assertEquals(2, hook(command.replace("\\", "\\\\").replace("\"", "\\\"")).first, command) }
+
+        val details = sql("SELECT detail FROM events WHERE type = 'blocked'")
+        assertEquals(6, details.size)
+        assertEquals(emptyList(), details.filter { "hunter2" in it || "***" !in it })
+    }
+
+    @Test
     fun `a blocked command in the root folder names no folder`() {
         hold("login-tests")
         listOf("/", "").forEach { hook("adb install $it.apk", folder = it) }
