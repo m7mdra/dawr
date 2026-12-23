@@ -171,7 +171,7 @@ The holder sees a request in four places:
 
 Dawr cannot interrupt an agent, so a request can stay unread for a while. `dawr status` shows whether the holder has seen it. When several agents share one Claude Code session, the request goes only to the one that has used the key of the lease.
 
-After a person took over a device, `dawr exec` prints how the agent can ask for it back. That request uses `--back` with the old lease, and goes before those of other agents. The person gets a small window in the center of the screen, above all others, with the reason and the buttons to answer, and a notification.
+After a person took over a device, `dawr exec` prints how the agent can ask for it back. That request uses `--back` with the old lease, and goes before those of other agents. The person gets a small window in the center of the screen, above all others, with the reason and the buttons to answer, and a notification. Closing that window is a no.
 
 ## Setting up agents
 
