@@ -215,15 +215,16 @@ If a command is denied, you do not hold a lease. Claim one. Do not work around i
 
 ### Guard for Claude Code
 
-`dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entry to them.
+`dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tools of mobile-mcp without a lease, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entries to them.
 
 Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
 
 - It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
-- It checks shell commands only. A tool of an MCP server that drives a device passes.
+- It also checks the tools of [mobile-mcp](https://github.com/mobile-next/mobile-mcp), and lets them use a device only when the agent that calls them has its lease. It learns that from the last command with the lease id, so run `dawr renew LEASE` once after the claim. Each call counts as use of the device, and the event log keeps which tools a lease has used, without what they typed. Phones that mobile-mcp rents in its cloud are not in Dawr, so the guard blocks them.
+- Tools of other MCP servers pass.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so use the command of an installed app, or copy the `dawr` folder to a place that stays.
-- When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
+- When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command and every tool of mobile-mcp until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
 
 ## The app
 
