@@ -35,7 +35,7 @@ private fun Ledger.deleteOldEvents(now: Long) {
 }
 
 /** This is quick. What takes seconds comes after it. */
-internal fun Ledger.endUnused(now: Long) {
+private fun Ledger.endUnused(now: Long) {
     if (read { unusedLeases(it, now).isEmpty() && abandonedTickets(it, now).isEmpty() }) return
     write { db ->
         unusedLeases(db, now).forEach { (lease, reason) -> end(db, lease, reason, now) }

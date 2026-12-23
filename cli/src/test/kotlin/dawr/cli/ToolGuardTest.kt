@@ -108,6 +108,43 @@ class ToolGuardTest {
             .forEach { assertEquals(2, mobile(it).code, it) }
     }
 
+    /** The ledger keeps the last address of a device that is gone. */
+    @Test
+    fun `an address counts only for the device that is there now`() {
+        show(claim("android:PHONE0002"), agent = "a1")
+        show(claim("android:avd:Pixel_7"), agent = "a2")
+        show(claim(), agent = "b")
+        change("UPDATE devices SET state = 'offline' WHERE id IN ('android:PHONE0002', 'android:avd:Pixel_7')")
+        change("UPDATE devices SET native_id = '10.0.0.5:5555' WHERE id = '$PHONE'")
+        change("INSERT INTO devices(id, kind, native_id, name, state, last_seen) VALUES ('android:avd:Other', 'android_emu', 'emulator-5554', 'Other', 'online', 1)")
+
+        assertEquals(2, mobile("10.0.0.5:5555", agent = "a1").code)
+        assertEquals(2, mobile("emulator-5554", agent = "a2").code)
+        assertEquals(0, mobile("10.0.0.5:5555", agent = "b").code)
+        assertEquals(0, mobile("PHONE0002", agent = "a1").code)
+
+        change("UPDATE devices SET state = 'online'")
+        listOf("a1", "b").forEach { assertEquals(2, mobile("10.0.0.5:5555", agent = it).code, it) }
+    }
+
+    @Test
+    fun `a call ends no lease and cancels no ticket`() {
+        claim("android:avd:Pixel_7", "sleepy")
+        dawr("claim", "--device", "android:avd:Pixel_7", "--owner", "late", "--queue")
+        change("UPDATE leases SET last_activity = last_activity - 7200")
+        change("UPDATE tickets SET created_at = created_at - 7200, waiter_seen = NULL")
+        val lease = claim()
+        change("UPDATE leases SET ended_at = NULL, ending_at = NULL, end_reason = NULL WHERE owner = 'sleepy'")
+        change("UPDATE tickets SET status = 'waiting', lease_id = NULL WHERE owner = 'late'")
+        show(lease)
+
+        mobile("PHONE0001")
+        mobile("emulator-5554")
+
+        assertEquals(listOf("holder", "sleepy"), sql("SELECT owner FROM leases WHERE ended_at IS NULL ORDER BY owner"))
+        assertEquals(listOf("waiting"), sql("SELECT status FROM tickets"))
+    }
+
     @Test
     fun `a device that Dawr does not know is blocked`() {
         claim()
