@@ -20,6 +20,7 @@ private const val QUOTED = """\*{3}(?=[\s"'`,;|&)}]|$)|'\\''[^']*'\\''|\\"[^"]*"
 
 /** A backslash takes the next letter with it, as in `two\ words`. */
 private const val VALUE = """(?:$QUOTED|(?=[^\s"'`;|)])[^\s"'`;|)\\]*+(?:\\.[^\s"'`;|)\\]*+){0,50}+)"""
+private const val REST = """(?:[^']++|'\\''){0,50}+"""
 private const val TYPED_WORD = """(?=[^\s"'`;|&])[^\s"'`;|&\\]*+(?:\\.[^\s"'`;|&\\]*+){0,50}+"""
 private const val TYPED = """(?:$QUOTED|$TYPED_WORD(?:\s+$TYPED_WORD){0,200}+)"""
 
@@ -31,7 +32,11 @@ private val hidden = listOf(
     """(?i)(\bauthorization:\s*)[^"'`\n]+""" to "$1***",
     """(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}""" to "$1***",
     // An argument in quotes, such as '--password=a b'.
-    """(?i)('[\w.-]{0,60}$NAME[\w.-]{0,60}=)(?:[^']++|'\\''){0,50}+'""" to "$1***'",
+    """(?i)('[\w.-]{0,60}$NAME[\w.-]{0,60}=)$REST'""" to "$1***'",
+    """(?i)('--?[a-z-]{0,20}pass=)$REST'""" to "$1***'",
+    """('[A-Z_]{0,30}PASS=)$REST'""" to "$1***'",
+    """((?:(?<![^\s"'])(?:-u|--user)[ =]'|'--user=)[^\s:"']{1,60}:)$REST'""" to "$1***'",
+    """((?<![^\s"'])(?:-u|--user)[ =]"[^\s:"']{1,60}:)[^"]+""" to "$1***",
     """(?i)($NAME[\w.-]{0,60}(?:=|\\?["']\s*:\s*|:\s+))$VALUE""" to "$1***",
     """(?i)((?<![^\s"'])--?[\w.-]{0,60}$NAME\s+)(?!-)$VALUE""" to "$1***",
     """(?i)((?<![^\s"'])--?[a-z-]{0,20}pass(?:=|\s+))(?!-)$VALUE""" to "$1***",

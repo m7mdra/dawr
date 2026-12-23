@@ -17,7 +17,7 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     return when {
         !run.canName -> cannotName(call, run)
         device != null && (device.equals(mine.nativeId, ignoreCase = true) || device.startsWith("$")) -> null
-        else -> "`${call.shown.joinToString(" ")}` can use another device. Name the leased one ${howToName(call)}"
+        else -> "`${shown(call)}` can use another device. Name the leased one ${howToName(call)}"
     }
 }
 

@@ -31,6 +31,13 @@ class HideSecretsTest {
         """sh -c 'login --password my\ hunter2 --user sam'""" to "sh -c 'login --password *** --user sam'",
         "DB_PASS=hunter2 ./suite.sh --pass hunter2" to "DB_PASS=*** ./suite.sh --pass ***",
         "keytool -list -storepass hunter2 -keystore a.jks" to "keytool -list -storepass *** -keystore a.jks",
+        "curl -u 'sam:two hunter2' https://a.b" to "curl -u 'sam:***' https://a.b",
+        "curl '--user=sam:two hunter2' https://a.b" to "curl '--user=sam:***' https://a.b",
+        "curl -u 'sam:it'\\''s hunter2' https://a.b" to "curl -u 'sam:***' https://a.b",
+        """sh -c 'curl -u "sam:two hunter2" https://a.b'""" to """sh -c 'curl -u "sam:***" https://a.b'""",
+        "env 'DB_PASS=two hunter2' ./suite.sh" to "env 'DB_PASS=***' ./suite.sh",
+        "sh -c 'PASS=\"two hunter2\" ./suite.sh'" to "sh -c 'PASS=***'",
+        "run '--db-pass=two hunter2' now" to "run '--db-pass=***' now",
         "curl -u sam:hunter2 https://a.b" to "curl -u sam:*** https://a.b",
         "login --password=a}b --user sam" to "login --password=*** --user sam",
         "sshpass -p hunter2 ssh a" to "sshpass -p *** ssh a",
@@ -80,7 +87,7 @@ class HideSecretsTest {
 
     @Test
     fun `a very long line takes no time and no stack`() {
-        val hard = listOf("a", "token", "--a-", "\\\"", "'\\''", "\"password\": \"\\", "input text ", "-e ", "x ", "://a:", "-u a", "A_PASS", "--a-pass ", "\\ ", "token=\\a", "input text \\a ", "locksettings a --old ")
+        val hard = listOf("a", "token", "--a-", "\\\"", "'\\''", "\"password\": \"\\", "input text ", "-e ", "x ", "://a:", "-u a", "-u 'a:", "-u \"a:", "'--user=a:", "'A_PASS=", "'--a-pass=", "'\\''", "A_PASS", "--a-pass ", "\\ ", "token=\\a", "input text \\a ", "locksettings a --old ")
         hard.forEach { part ->
             val line = part.repeat(200_000 / part.length)
             assertTimeoutPreemptively(Duration.ofSeconds(5)) { hideSecrets(line) }
