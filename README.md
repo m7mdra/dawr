@@ -208,6 +208,7 @@ tasks directly.
    A busy answer shows how many wait already. If that is too many, claim another device.
    If the device is shut down, run: dawr boot <lease>
 2. Run every device command as: dawr exec <lease> -- <cmd>
+   This includes fastlane, Appium, pytest and your own scripts when they use a device.
    Run long commands, such as test suites, in the background.
 3. dawr release <lease> as soon as you are done, including after failures.
 4. If somebody asks for your device, answer: dawr release <lease>, or
