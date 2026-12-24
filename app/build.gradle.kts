@@ -37,7 +37,7 @@ compose.desktop {
     application {
         mainClass = "dawr.app.MainKt"
         javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile.path
-        jvmArgs("--enable-native-access=ALL-UNNAMED", "-Ddawr.version=${project.version}")
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             packageName = "Dawr"

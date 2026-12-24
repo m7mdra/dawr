@@ -11,3 +11,9 @@ dependencies {
     testImplementation(platform(libs.junit.bom))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
+
+tasks.processResources {
+    val version = project.version
+    inputs.property("version", version)
+    filesMatching("dawr/version") { expand("version" to version) }
+}

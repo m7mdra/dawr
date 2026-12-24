@@ -25,6 +25,7 @@ import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
 import dawr.core.DawrHome
 import dawr.core.LoginItem
+import dawr.core.dawrVersion
 import dawr.core.discovery.deviceProviders
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,14 +45,14 @@ fun main(args: Array<String>) {
     System.setProperty("apple.awt.enableTemplateImages", "true")
     val home = DawrHome.resolve()
     val desk = Desk(home, deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
-    val updates = updates(home)
+    val updates = Updates(dawrVersion, home)
     application { App(desk, loginItem(), commandLink(), updates, startHidden = BACKGROUND in args) }
 }
 
 @Composable
-private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, updates: Updates?, startHidden: Boolean) {
+private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, updates: Updates, startHidden: Boolean) {
     val state by desk.state.collectAsState()
-    val release = updates?.release?.collectAsState()?.value
+    val release = updates.release.collectAsState().value
     val scope = rememberCoroutineScope()
     val tray = rememberTrayState()
     val window = rememberWindowState(size = DpSize(1080.dp, 800.dp))
@@ -66,7 +67,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
 
     LaunchedEffect(desk) { desk.run { open && !window.isMinimized } }
     LaunchedEffect(desk) { tray.announce(desk.news) }
-    LaunchedEffect(updates) { updates?.run() }
+    LaunchedEffect(updates) { updates.run() }
     LaunchedEffect(Unit) { onDockClick(::show) }
     fun perform(action: Action) = scope.launch(Dispatchers.IO) { desk.perform(action) }
 

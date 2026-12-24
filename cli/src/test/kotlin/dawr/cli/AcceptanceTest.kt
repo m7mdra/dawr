@@ -17,6 +17,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -107,6 +108,12 @@ class AcceptanceTest {
 
         assertEquals(setOf(0), runs.map { it.first }.toSet(), runs.joinToString("\n") { it.second })
         assertEquals(1, runs.map { it.second }.toSet().size)
+    }
+
+    @Test
+    fun `the version is the one of the build, and asking for it makes no ledger`() {
+        assertEquals(0 to "dawr ${System.getProperty("dawr.version")}\n", start("--version").finish())
+        assertFalse(home.exists())
     }
 
     @Test

@@ -4,13 +4,16 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.PrintHelpMessage
+import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
+import com.github.ajalt.clikt.parameters.options.eagerOption
 import dawr.core.DawrHome
 import dawr.core.DeviceProvider
 import dawr.core.ExitCode
 import dawr.core.Ledger
+import dawr.core.dawrVersion
 import dawr.core.reap
 import java.time.Clock
 
@@ -73,6 +76,10 @@ class Cli(
 }
 
 private class DawrCommand : CliktCommand(name = "dawr") {
+    init {
+        eagerOption("--version", help = "Show the version and exit") { throw PrintMessage("dawr $dawrVersion") }
+    }
+
     override fun help(context: Context) = "Lets coding agents take turns on test devices."
     override fun run() = Unit
 }
