@@ -15,6 +15,10 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     if (call.tool == "android") return androidChoice(call, mine, known)
     if (call.tool == "applesimutils") return filterChoice(call, mine)
     if (call.tool == "marathon") return everyDevice(call, mine, known)
+    if (call.tool == "cfgutil") return ecidChoice(call, mine)
+    if (call.tool == "gmtool" && deviceTool("gmtool")?.usesDevice(call.args) == true && "--all" in call.args) {
+        return "`${shown(call)}` uses every running device. Leave out `--all`, and name the leased one."
+    }
     val run = appRun(call) ?: return null
     val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
@@ -41,6 +45,27 @@ private fun filterChoice(call: ToolCall, mine: Device): String? {
     if (deviceTool("applesimutils")?.usesDevice(call.args) != true || id.equals(mine.nativeId, ignoreCase = true) || id?.startsWith("$") == true) return null
     return "`${shown(call)}` can use another simulator. Name the leased one with `--byId \"{device}\"`."
 }
+
+private val everyIphone = Regex("--foreach|-[A-Za-z]*f[A-Za-z]*")
+
+/** Without an ECID it takes the first device, and some of its commands erase it. */
+private fun ecidChoice(call: ToolCall, mine: Device): String? {
+    if (deviceTool("cfgutil")?.usesDevice(call.args) != true) return null
+    if (mine.kind != DeviceKind.IOS_REAL) return "`${shown(call)}` works on iPhones and iPads, and this lease covers none."
+    val ecid = ecidOf(mine)
+    val given = call.args.mapIndexedNotNull { index, arg ->
+        if (arg in setOf("-e", "--ecid")) call.args.getOrNull(index + 1) else arg.takeIf { it.startsWith("--ecid=") }?.substringAfter('=')
+    }
+    val isMine = given.isNotEmpty() && given.all { it.startsWith("$") || ecid == null || number(it) == ecid }
+    if (isMine && call.args.none(everyIphone::matches)) return null
+    val option = "--ecid" + ecid?.let { " 0x" + it.toString(16).uppercase() }.orEmpty()
+    return "`${shown(call)}` can use another device. Name the leased one with `$option`, and do not use `-f`."
+}
+
+/** The second part of the UDID. An older device has a UDID without parts, which does not tell. */
+private fun ecidOf(device: Device) = device.nativeId.substringAfter('-', "").toLongOrNull(16)
+
+private fun number(text: String) = if (text.startsWith("0x", ignoreCase = true)) text.drop(2).toLongOrNull(16) else text.toLongOrNull()
 
 /** Marathon has no option for the device. */
 private fun everyDevice(call: ToolCall, mine: Device, known: List<Device>): String? {

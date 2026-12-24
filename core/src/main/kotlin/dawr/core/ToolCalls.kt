@@ -124,7 +124,7 @@ private fun startedByScript(call: ToolCall): Started? {
 /** Such as `python3 app_profiler.py -p com.example.app`. */
 private fun startedByPython(call: ToolCall): Started? {
     val script = plainIndices(call.args, setOf("-W", "-X")).firstOrNull() ?: return null
-    if (call.args.take(script).any { it == "-m" || it == "-c" } || !isDeviceTool(toolName(call.args[script]))) return null
+    if (call.args.take(script).any { it == "-m" || it == "-c" } || deviceTool(toolName(call.args[script])) == null) return null
     return Started(ShellCommand(call.args.drop(script)), call.shown.dropLast(call.args.size - script))
 }
 
