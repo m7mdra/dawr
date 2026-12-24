@@ -103,6 +103,7 @@ private fun startedBy(call: ToolCall, input: String?): List<Started> {
         "function" -> listOf(Started(ShellCommand(args.drop(1))))
         "find" -> startedByFind(args)
         "perl" -> listOfNotNull(startedByPerl(args))
+        "mise", "bundle", "bundler", "uv", "uvx" -> startedByRunner(tool, call)
         in launchers -> listOfNotNull(launched(tool, call))
         in wrappers -> wrapped(tool, args, input)
         else -> when {
@@ -126,6 +127,35 @@ private fun startedByPython(call: ToolCall): Started? {
     val script = plainIndices(call.args, setOf("-W", "-X")).firstOrNull() ?: return null
     if (call.args.take(script).any { it == "-m" || it == "-c" } || deviceTool(toolName(call.args[script])) == null) return null
     return Started(ShellCommand(call.args.drop(script)), call.shown.dropLast(call.args.size - script))
+}
+
+private val miseOptions = setOf("-C", "--cd", "-E", "--env", "-j", "--jobs")
+/** The options of `uv run` and `uvx` that take a value. */
+private val uvOptions = (
+    "--allow-insecure-host -b --build-constraints -c -C --cache-dir --color --config-file --config-setting --config-settings-package " +
+        "--constraints --default-index --directory --env-file --exclude-newer --exclude-newer-package --extra --extra-index-url -f --find-links " +
+        "--fork-strategy --from --group -i --index --index-strategy --index-url --keyring-provider --link-mode --no-binary-package " +
+        "--no-build-isolation-package --no-build-package --no-editable-package --no-extra --no-group --no-sources-package --only-group --overrides -p " +
+        "-P --package --prerelease --project --python --python-platform --refresh-package --reinstall-package --resolution --torch-backend " +
+        "--upgrade-group --upgrade-package -w --with --with-editable --with-requirements"
+    ).split(" ").toSet()
+
+/** These start a command with the tools of a project, such as `mise exec node@24 -- npm test`. */
+private fun startedByRunner(tool: String, call: ToolCall): List<Started> {
+    val args = call.args
+    val plain = plainIndices(args, if (tool == "mise") miseOptions else if (tool.startsWith("bundle")) setOf("--gemfile") else uvOptions)
+    val words = plain.map(args::get)
+    val start = when (tool) {
+        "mise" -> if (words.firstOrNull() in setOf("exec", "x")) {
+            optionValue(args.takeWhile { it != "--" }, setOf("-c", "--command"))?.let { return started(it) }
+            (args.indexOf("--") + 1).takeIf { it > 0 }
+        } else null
+        "bundle", "bundler" -> plain.getOrNull(1).takeIf { words.firstOrNull() in setOf("exec", "e", "ex", "exe") }
+        "uvx" -> plain.firstOrNull()
+        // The name of a module after `-m` also works as a command.
+        else -> if (words.firstOrNull() == "run") plain.getOrNull(1) else plain.getOrNull(2).takeIf { words.take(2) == listOf("tool", "run") }
+    }
+    return listOfNotNull(start?.let { Started(ShellCommand(args.drop(it)), call.shown.dropLast(args.size - it)) })
 }
 
 private fun started(script: String) = shellCommands(script).map { Started(it) }

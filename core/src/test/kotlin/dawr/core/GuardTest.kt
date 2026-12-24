@@ -14,6 +14,88 @@ class GuardTest {
         assertEquals(emptyList(), commands.filter { runCatching { test(it) }.isFailure })
 
     @Test
+    fun `a device command behind a tool that prepares a project is blocked`() = check(
+        "mise exec -- adb install app.apk",
+        "mise x node@24 -- npx expo run:ios",
+        "mise exec tuist@4.1.0 -- tuist test",
+        "mise -C app exec -- flutter run -d X",
+        "mise x -C app --jobs 2 -- adb shell",
+        "mise exec -c 'cd app && adb install app.apk'",
+        "mise x node@24 --command \"adb shell\"",
+        "mise exec --command='adb shell'",
+        "bundle exec adb install app.apk",
+        "bundle exec --gemfile=a/Gemfile adb shell",
+        "bundle exec sh -c 'xcrun simctl boot X'",
+        "uv run adb shell",
+        "uv run -- adb shell",
+        "uv run python app_profiler.py -p com.example.app",
+        "uv run app_profiler.py -p com.example.app",
+        "uv run --with protobuf --python 3.12 record_android_trace -t 10s sched",
+        "uv --directory tools run -p 3.12 python3 -m pymobiledevice3 apps list",
+        "uv run -m pymobiledevice3 apps list",
+        "uv tool run pymobiledevice3 apps list",
+        "uv tool run --from tidevice tidevice install a.ipa",
+        "uvx pymobiledevice3 syslog live",
+        "uvx pymobiledevice3@latest syslog live",
+        "uvx --from 'pymobiledevice3>4' pymobiledevice3 syslog live",
+        "uv run --link-mode copy adb shell",
+        "uv run --resolution lowest adb shell",
+        "uvx --prerelease allow pymobiledevice3 syslog live",
+        "uvx -c c.txt pymobiledevice3 syslog live",
+        "uvx --exclude-newer 2026-01-01 --torch-backend auto pymobiledevice3 syslog live",
+        "bundle exec --gemfile a/Gemfile adb shell",
+        "bundle e adb shell",
+        "bundle ex adb shell",
+        "bundle exe adb shell",
+        "bundler exec adb shell",
+        "cd app && FOO=1 mise exec -- adb shell",
+        "./ci.sh mise exec -- adb shell",
+    ) { command -> assertNotNull(denial(command)) }
+
+    @Test
+    fun `other commands of such a tool pass`() = check(
+        "mise",
+        "bundle",
+        "uv",
+        "uvx",
+        "mise install",
+        "mise exec -- npm test",
+        "mise exec node@24 -- adb devices",
+        "mise exec -c 'node -v && ls'",
+        "mise exec",
+        "mise use adb",
+        "mise run adb",
+        "bundle install",
+        "bundle exec pod install",
+        "bundle exec fastlane test",
+        "bundle exec",
+        "bundle add adb",
+        "uv sync",
+        "uv add adb",
+        "uv run pytest",
+        "uv run --with adb pytest tests",
+        "uv run --refresh-package adb pytest",
+        "uv run --no-editable-package adb pytest",
+        "bundle exec --gemfile adb pod install",
+        "bundler exec pod install",
+        "uv run main.py adb install",
+        "uv run",
+        "uv tool install pymobiledevice3",
+        "uv tool list",
+        "uvx ruff check",
+        "uvx --with adb ruff check",
+        "uvx pymobiledevice3 usbmux list",
+        "uv pip install scrcpy",
+    ) { command -> assertNull(denial(command)) }
+
+    @Test
+    fun `the answer keeps the tool that prepares the project`() {
+        assertContains(assertNotNull(denial("mise exec -- adb shell ls")), "then `dawr exec LEASE -- mise exec -- adb shell ls`")
+        assertContains(assertNotNull(denial("uv run --with a app_profiler.py -p x")), "then `dawr exec LEASE -- uv run --with a app_profiler.py -p x`")
+        assertContains(assertNotNull(denial("mise exec -c 'adb shell ls'")), "No lease for `adb shell ls`")
+    }
+
+    @Test
     fun `a device command without a lease is blocked`() = check(
         "adb install app.apk",
         "/opt/sdk/platform-tools/adb install app.apk",
