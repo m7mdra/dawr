@@ -94,13 +94,14 @@ class GuardTest {
     ) { command -> assertNull(denial(command)) }
 
     @Test
-    fun `the answer says how Flutter and Maestro name the device`() {
+    fun `the answer says how Flutter, Patrol and Maestro name the device`() {
         val flutter = "Name the device there with `-d \"{device}\"`."
+        assertContains(assertNotNull(denial("patrol test")), flutter)
         assertContains(assertNotNull(denial("flutter run")), flutter)
         assertContains(assertNotNull(denial("cd app && flutter test integration_test")), flutter)
         assertContains(assertNotNull(denial("flutter run -d chrome -d all")), flutter)
         assertContains(assertNotNull(denial("maestro test a.yaml")), "Name the device there with `--device \"{device}\"` right after `maestro`.")
-        listOf("flutter run -d macos", "flutter emulators --launch a", "maestro -p web test a.yaml", "maestro start-device --platform android")
+        listOf("flutter run -d macos", "patrol test -d macos", "flutter emulators --launch a", "maestro -p web test a.yaml", "maestro start-device --platform android")
             .forEach { assertFalse("Name the device" in assertNotNull(denial(it), it), it) }
         assertNull(denial("flutter run -d Chrome"))
     }

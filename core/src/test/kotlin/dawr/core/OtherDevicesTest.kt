@@ -147,6 +147,31 @@ class OtherDevicesTest {
     }
 
     @Test
+    fun `Patrol has to name the leased device`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        val computer = known.first { it.kind == DESKTOP }
+
+        for (command in listOf("test", "test -t integration_test/a_test.dart", "develop", "drive", "test-without-building --release").map { "patrol $it" }) {
+            refusals(
+                mine, command, "$command -d all", "$command -d UNKNOWN", "$command -d emulator-5554,UNKNOWN", "$command -d emulator-5554 -d UNKNOWN", "$command -d emulator-5554 --devices all",
+                "$command -d chrome,all", "$command -d", "$command -d ''", "fvm $command",
+            ).forEach { (text, answer) -> assertNotNull(answer, text) }
+            refusals(
+                mine, "$command -d emulator-5554", "$command -demulator-5554", "$command --device=emulator-5554", "$command --devices emulator-5554", "$command -d \"\$ANDROID_SERIAL\"",
+                "$command -d chrome", "$command -d Chrome", "$command -d macos", "$command --help",
+            ).forEach { (text, answer) -> assertNull(answer, text) }
+            assertNull(refusals(simulator, "$command -d $udid").values.single(), command)
+            refusals(computer, command, "$command -d mac").forEach { (text, answer) -> assertNotNull(answer, text) }
+            assertNull(refusals(computer, "$command -d macos").values.single(), command)
+        }
+        assertNotNull(check("patrol", "--flutter-command", "fvm flutter", "test"))
+        listOf("doctor", "devices", "build android", "coverage pull", "update", "").forEach { assertNull(refusals(mine, "patrol $it").values.single(), it) }
+
+        assertEquals("`patrol test` can use another device. Name the leased one with `-d \"{device}\"`.", check("patrol", "test"))
+        assertEquals("`patrol test` can use another device. Name the computer, for example with `-d macos`.", refusals(computer, "patrol test").values.single())
+    }
+
+    @Test
     fun `Maestro has to name the leased device`() {
         for (command in listOf("test a.yaml", "test --shard-all 2 flows", "record a.yaml", "hierarchy", "query text=a", "studio")) {
             refusals(
@@ -163,9 +188,9 @@ class OtherDevicesTest {
         listOf("--version", "login", "cloud a.apk flows", "list-devices", "check-syntax a.yaml", "mcp", "start-device --platform android")
             .forEach { assertNull(refusals(mine, "maestro $it").values.single(), it) }
 
-        assertEquals("`maestro test a.yaml` can use another device. Name the leased one with `--device \"{device}\"` right after `maestro`.", check("maestro", "test", "a.yaml"))
+        assertEquals("`maestro test a.yaml` can use another device. Name the leased one with `--device \"{device}\"` right after `maestro`. For a flow in the browser, use `maestro -p web`.", check("maestro", "test", "a.yaml"))
         assertEquals(
-            "`maestro test a.yaml` can use a phone or a simulator, and this lease covers none.",
+            "`maestro test a.yaml` can use a phone or a simulator, and this lease covers none. For a flow in the browser, use `maestro -p web`.",
             refusals(known.first { it.kind == DESKTOP }, "maestro test a.yaml").values.single(),
         )
     }

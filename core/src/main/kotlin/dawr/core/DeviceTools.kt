@@ -30,16 +30,21 @@ private val deviceTools = mapOf(
 
 internal fun simctlWords(args: List<String>) = plainWords(args, setOf("--set", "--profiles"))
 
+/** Flutter's names for browsers, which belong to nobody, and for the computer. */
+private val browsers = setOf("chrome", "edge", "web-server")
+private val computers = setOf("macos", "linux", "windows", "mac-designed-for-ipad", "flutter-tester")
+
 private val flutterDeviceOptions = setOf("-d", "--device-id")
 
-/** Flutter takes the last one, also written as `-dSERIAL`. */
-internal fun flutterDevice(args: List<String>): String? =
-    optionValues(args.flatMap { if (it.startsWith("-d") && it != "-d") listOf("-d", it.drop(2)) else listOf(it) }, flutterDeviceOptions).lastOrNull()
+/** Flutter takes the last one. */
+internal fun flutterDevice(args: List<String>): String? = optionValues(splitDevice(args), flutterDeviceOptions).lastOrNull()
+
+/** Splits `-dSERIAL` into the option and its value. */
+private fun splitDevice(args: List<String>) = args.flatMap { if (it.startsWith("-d") && it != "-d") listOf("-d", it.drop(2)) else listOf(it) }
 
 private fun flutterUsesDevice(args: List<String>): Boolean {
     val device = flutterDevice(args)
-    // A browser belongs to nobody.
-    if (args.any { it == "--help" || it == "-h" } || device?.lowercase() in setOf("chrome", "edge", "web-server")) return false
+    if (args.any { it == "--help" || it == "-h" } || device?.lowercase() in browsers) return false
     return when (firstWord(args, flutterDeviceOptions)) {
         "run", "drive", "attach", "install", "logs", "screenshot" -> true
         "emulators" -> args.any { it.substringBefore('=') == "--launch" }
@@ -50,14 +55,28 @@ private fun flutterUsesDevice(args: List<String>): Boolean {
 
 /** Whether Flutter takes a phone or a simulator, and not the computer. */
 internal fun flutterTakesPhone(args: List<String>) =
-    flutterUsesDevice(args) && firstWord(args, flutterDeviceOptions) != "emulators" &&
-        flutterDevice(args)?.lowercase() !in setOf("macos", "linux", "windows", "mac-designed-for-ipad", "flutter-tester")
+    flutterUsesDevice(args) && firstWord(args, flutterDeviceOptions) != "emulators" && flutterDevice(args)?.lowercase() !in computers
+
+private val patrolDeviceOptions = setOf("-d", "--device", "--devices")
+
+internal fun patrolDevices(args: List<String>) = listed(optionValues(splitDevice(args), patrolDeviceOptions))
+
+internal fun patrolUsesDevice(args: List<String>) = asks(args) {
+    firstWord(args, patrolDeviceOptions + "--flutter-command") in setOf("test", "develop", "drive", "test-without-building") && !allIn(patrolDevices(args), browsers)
+}
+
+/** Whether Patrol takes a phone or a simulator, and not the computer. */
+internal fun patrolTakesPhone(args: List<String>) = patrolUsesDevice(args) && !allIn(patrolDevices(args), browsers + computers)
+
+private fun allIn(devices: List<String>, names: Set<String>) = devices.isNotEmpty() && devices.all { it.lowercase() in names }
+
+/** One option can name several, as in `a,b`. */
+private fun listed(values: List<String>) = values.flatMap { it.split(',') }.map(String::trim).filter(String::isNotEmpty)
 
 private val maestroDeviceOptions = setOf("--device", "--udid")
 private val maestroOptions = maestroDeviceOptions + setOf("-p", "--platform", "--host", "--port", "--driver-host-port")
 
-/** One option can name several. */
-internal fun maestroDevices(args: List<String>) = optionValues(args, maestroDeviceOptions).flatMap { it.split(',') }.map(String::trim).filter(String::isNotEmpty)
+internal fun maestroDevices(args: List<String>) = listed(optionValues(args, maestroDeviceOptions))
 
 /** Whether Maestro takes a phone or a simulator, and not its own browser. */
 internal fun maestroTakesPhone(args: List<String>): Boolean {
@@ -139,6 +158,7 @@ private fun appScript(words: List<String>, options: List<String>): AppRun? {
 internal fun howToNameDevice(call: ToolCall): String? = when (call.tool) {
     "android" -> howToNameInAndroid(call.args)
     "flutter" -> "with `-d \"{device}\"`.".takeIf { flutterTakesPhone(call.args) }
+    "patrol" -> "with `-d \"{device}\"`.".takeIf { patrolTakesPhone(call.args) }
     "maestro" -> "with `--device \"{device}\"` right after `maestro`.".takeIf { maestroTakesPhone(call.args) }
     else -> null
 }
