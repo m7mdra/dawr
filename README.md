@@ -227,7 +227,7 @@ Questions such as `adb devices` pass, and so do builds that need no device. The 
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - It knows the tools of the Android SDK and Xcode, Gradle, Flutter, React Native, Expo, Capacitor, Ionic, Cordova, NativeScript, .NET, Cargo and Tauri. It also knows `maestro`, `patrol`, `detox`, `scrcpy`, `frida`, `objection`, `idb`, `ios-deploy`, go-ios, `pymobiledevice3`, `tidevice`, `mobilecli` and `agent-device`. Help texts, lists and plain builds pass.
 - For builds and tests it knows `tuist`, `bazel mobile-install`, `buck2 install`, `shorebird preview`, `marathon` and `xcodebuildmcp`. For debugging, `ndk-gdb` and the device scripts of Perfetto and simpleperf. For simulators, phones and Genymotion, `applesimutils`, `axe`, `cfgutil`, `iproxy`, `heimdall`, `gnirehtet`, `gmtool` and `gmsaas`.
-- `marathon` runs the tests on every connected Android device, so `dawr exec` starts it only when no other one is online.
+- `marathon` runs the tests on every connected Android device. With a lease of one, `dawr exec` starts it only when no other one is online. `cfgutil` has to name the leased phone with `--ecid`.
 - Tools that often run without a device pass, such as `fastlane`, `appium` and `pytest`. Run them with `dawr exec` when they use one.
 - `adb kill-server`, and `killall` or `pkill` of adb, an emulator, a simulator or their services, stop the work of every agent. They are blocked with a lease as well.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so use the command of an installed app, or copy the `dawr` folder to a place that stays.

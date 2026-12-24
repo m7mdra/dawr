@@ -45,7 +45,7 @@ internal val moreDeviceTools = mapOf(
 ) + setOf("frida", "frida-trace", "frida-ps", "frida-kill", "frida-ls", "frida-pull", "frida-push", "frida-rm", "frida-discover", "frida-join").associateWith { DeviceTool(null, ::fridaUsesDevice) }
 
 /** Tools with a name that is also an ordinary word. An argument such as `build.sh ios release` does not start one. */
-internal val ordinaryWords = setOf("android", "ios", "java", "python", "python3", "open", "cap", "ns", "eas", "cargo", "dotnet", "marathon", "axe")
+internal val ordinaryWords = setOf("android", "ios", "java", "python", "python3", "open", "cap", "ns", "eas", "cargo", "dotnet", "marathon", "axe", "heap_profile", "java_heap_dump", "cpu_profile")
 
 /** Help and lists use no device. */
 internal fun asks(args: List<String>, usesDevice: () -> Boolean) = args.none { it in setOf("--help", "-h", "--version", "--list") } && usesDevice()

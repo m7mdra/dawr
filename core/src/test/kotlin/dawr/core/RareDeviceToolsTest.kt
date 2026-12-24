@@ -77,6 +77,8 @@ class RareDeviceToolsTest {
         "mobilebuildmcp xcode-ide call-tool --remote-tool RunProject",
         "./ci.sh tuist test",
         "bash -c 'marathon -m Marathonfile'",
+        "./run.sh adb shell ls",
+        "./run.sh record_android_trace -t 10s sched",
     ) { command -> assertNotNull(denial(command)) }
 
     @Test
@@ -130,6 +132,10 @@ class RareDeviceToolsTest {
         "axe list-simulators",
         "axe init",
         "./test.sh axe",
+        "./bench.sh cpu_profile",
+        "./run.sh heap_profile",
+        "./run.sh java_heap_dump out",
+        "python3 bench.py cpu_profile",
         "cfgutil list",
         "cfgutil --format JSON list",
         "iproxy",
@@ -178,6 +184,54 @@ class RareDeviceToolsTest {
             "applesimutils --clearKeychain --byId \"\$SIMULATOR\"",
             "applesimutils --list",
         ) { command -> assertNull(other(command, simulator)) }
+    }
+
+    @Test
+    fun `cfgutil has to name the leased phone, because it can erase all of them`() {
+        val iphone = Device("ios:00008101-000A2B3C4D5E001E", DeviceKind.IOS_REAL, "00008101-000A2B3C4D5E001E", "iPhone", null, DeviceState.ONLINE)
+        check(
+            "cfgutil erase",
+            "cfgutil -f erase",
+            "cfgutil --foreach restore",
+            "cfgutil -f --ecid 0xA2B3C4D5E001E erase",
+            "cfgutil --ecid 0x1 erase",
+            "cfgutil --ecid 0xA2B3C4D5E001E --ecid 0x1 erase",
+            "cfgutil --ecid=0x1 erase",
+        ) { command ->
+            assertEquals("`$command` can use another device. Name the leased one with `--ecid 0xA2B3C4D5E001E`, and do not use `-f`.", other(command, iphone))
+        }
+        check(
+            "cfgutil --ecid 0xA2B3C4D5E001E install-app a.ipa",
+            "cfgutil -e 0x000a2b3c4d5e001e erase",
+            "cfgutil --ecid=${0xA2B3C4D5E001E} erase",
+            "cfgutil -e \"\$ECID\" erase",
+            "cfgutil list",
+            "cfgutil -f list",
+        ) { command -> assertNull(other(command, iphone)) }
+    }
+
+    @Test
+    fun `an older iPhone does not have the number for cfgutil in its id`() {
+        val old = Device("ios:0123456789abcdef0123456789abcdef01234567", DeviceKind.IOS_REAL, "0123456789abcdef0123456789abcdef01234567", "iPhone", null, DeviceState.ONLINE)
+        assertEquals("`cfgutil erase` can use another device. Name the leased one with `--ecid`, and do not use `-f`.", other("cfgutil erase", old))
+        assertNull(other("cfgutil --ecid 0x1 erase", old))
+    }
+
+    @Test
+    fun `cfgutil needs the lease of a real device`() {
+        listOf(phone, simulator).forEach { mine ->
+            assertEquals("`cfgutil --ecid 0x1 erase` works on iPhones and iPads, and this lease covers none.", other("cfgutil --ecid 0x1 erase", mine))
+            assertNull(other("cfgutil list", mine))
+        }
+    }
+
+    @Test
+    fun `gmtool may not use all devices`() {
+        check("gmtool device --all install a.apk", "gmtool --format json device install --all a.apk") { command ->
+            assertEquals("`$command` uses every running device. Leave out `--all`, and name the leased one.", other(command, phone))
+        }
+        assertNull(other("gmtool device install a.apk", phone))
+        assertNull(other("gmtool admin list --all", phone))
     }
 
     @Test
