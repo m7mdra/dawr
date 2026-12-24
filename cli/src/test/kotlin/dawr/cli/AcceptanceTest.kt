@@ -77,7 +77,8 @@ class AcceptanceTest {
         /** SIGTERM. */
         fun ask() = process.destroy()
 
-        fun finish(): Pair<Int, String> {
+        fun finish(input: String = ""): Pair<Int, String> {
+            process.outputStream.use { it.write(input.toByteArray()) }
             if (!process.waitFor(30, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
                 fail("dawr did not exit. It printed: ${output.readText()}")
@@ -119,6 +120,22 @@ class AcceptanceTest {
 
         assertEquals(0, code)
         assertContains(output, "Sam\u2019s iPhone")
+    }
+
+    @Test
+    fun `the guard prints its answer without the log of the SQLite driver`() {
+        // The driver deletes old libraries when it starts, and it cannot delete a folder that is not empty.
+        val version = Class.forName("org.sqlite.SQLiteJDBCLoader").getMethod("getVersion").invoke(null)
+        val libraries = Files.createDirectory(temp.resolve("libraries"))
+        Files.createDirectories(libraries.resolve("sqlite-$version-old/file"))
+        start("status").finish()
+
+        val guard = start("guard", env = mapOf("JAVA_OPTS" to "-Dorg.sqlite.tmpdir=$libraries"))
+        val (code, output) = guard.finish(input = """{"session_id":"s","cwd":"/","tool_name":"Bash","tool_input":{"command":"adb install a.apk"}}""")
+
+        assertEquals(2, code)
+        assertEquals(1, output.trim().lines().size, output)
+        assertContains(output, "No lease for `adb install a.apk`")
     }
 
     @Test

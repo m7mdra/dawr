@@ -34,15 +34,10 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
 import java.time.Clock
-import java.util.logging.Level
-import java.util.logging.Logger
 
-private val driverLog = Logger.getLogger("org.sqlite")
 private val onMac = System.getProperty("os.name").startsWith("Mac")
 
 fun main(args: Array<String>) {
-    // The driver logs stack traces for errors that the window shows.
-    driverLog.level = Level.OFF
     // Lets macOS color the icon in its menu bar.
     System.setProperty("apple.awt.enableTemplateImages", "true")
     val desk = Desk(DawrHome.resolve(), deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
