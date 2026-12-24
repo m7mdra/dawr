@@ -128,6 +128,7 @@ dt { font-weight: 650; } dd { color: var(--muted); }
 .ways { align-items: end; }
 .code { position: relative; margin-top: 18px; background: var(--term); color: #dbe6e0; border-radius: 14px; }
 .code pre { padding: 24px 26px 66px; font-size: 14.5px; line-height: 1.7; }
+#c1 { white-space: pre-wrap; overflow-wrap: anywhere; }
 .code button { position: absolute; right: 12px; bottom: 12px; min-height: 44px; padding: 0 16px; border-radius: 9px; border: 1px solid #4a5f55; background: #1e3028; font-size: 15px; } .code button:hover { background: #2a4137; }
 .code :focus-visible { outline-color: #a9c2ff; }
 .setup { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 48px; margin-top: 64px; }
