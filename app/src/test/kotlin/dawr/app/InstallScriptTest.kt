@@ -6,6 +6,7 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
@@ -29,7 +30,7 @@ class InstallScriptTest {
     @TempDir
     lateinit var temp: Path
 
-    private val apps get() = temp.toRealPath().resolve("my apps (1) a+b [c \$d").createDirectories()
+    private val apps get() = temp.toRealPath().resolve("my apps (1) a+b [c \$d \u00fc").createDirectories()
     private val app get() = apps.resolve("Dawr.app")
     private val files get() = temp.resolve("files").createDirectories()
     private val opened get() = temp.resolve("opened")
@@ -49,6 +50,7 @@ class InstallScriptTest {
 
     private fun app(at: Path, name: String, leases: String = "", starts: Boolean = true, guard: Int = 0, settings: String = "same", id: String = "io.github.m7mdra.dawr") {
         at.resolve("Contents").createDirectories().resolve("name").writeText(name)
+        at.resolve("Contents/MacOS").createDirectories().resolve("Dawr").writeText("")
         at.resolve("Contents/Info.plist").writeText("<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>$id</string></dict></plist>")
         script(
             at.resolve(CLI),
@@ -88,7 +90,7 @@ class InstallScriptTest {
         )
         val work = temp.resolve("work").createDirectories()
         val process = ProcessBuilder(listOf("sh", "${Path("../scripts/install.sh").toAbsolutePath()}", "--to", "$apps") + args)
-            .redirectErrorStream(true).apply { environment() += mapOf("PATH" to "$tools:/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR" to "$work") }.start()
+            .redirectErrorStream(true).apply { environment() += mapOf("PATH" to "$tools:/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR" to "$work", "LC_ALL" to "C") }.start()
         val output = process.inputReader().readText()
         assertTrue(process.waitFor(30, TimeUnit.SECONDS))
         assertEquals(emptyList(), work.listDirectoryEntries())
@@ -96,7 +98,9 @@ class InstallScriptTest {
         return process.exitValue() to output
     }
 
-    private fun open(app: Path) = ProcessBuilder("bash", "-c", "exec -a \"\$0\" sleep 60", "$app/Contents/MacOS/Dawr").start().also(running::add)
+    /** macOS takes letters like an umlaut apart in the path of a program. */
+    private fun open(app: Path) =
+        ProcessBuilder("bash", "-c", "exec -a \"\$0\" sleep 60", Normalizer.normalize("$app/Contents/MacOS/Dawr", Normalizer.Form.NFD)).start().also(running::add)
 
     private fun installed() = app.resolve("Contents/name").takeIf { it.exists() }?.readText()
 

@@ -50,9 +50,11 @@ in_use() {
 
 is_dawr() { [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2> /dev/null)" = io.github.m7mdra.dawr ]; }
 
-# The process whose program is exactly the one in the app.
+# The process of this very app. The text of its path can differ, so the files are compared. Without UTF-8, `ps` changes some letters.
 window_of_app() {
-  ps -axwwo pid=,comm= | PROGRAM="$app/Contents/MacOS/Dawr" awk '{ pid = $1; sub(/^ *[0-9]+ /, "") } $0 == ENVIRON["PROGRAM"] { print pid }'
+  LC_ALL=en_US.UTF-8 ps -axwwo pid=,comm= | while read -r pid program; do
+    case "$program" in */Contents/MacOS/Dawr) if [ "$program" -ef "$app/Contents/MacOS/Dawr" ]; then echo "$pid"; fi ;; esac
+  done
 }
 
 quit_app() {
