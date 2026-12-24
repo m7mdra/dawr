@@ -85,7 +85,14 @@ class DeviceServersTest {
         "mcp__XcodeBuildMCP__a_tool_of_tomorrow" to "{}",
         "mcp__XcodeBuildMCP__install_app_device" to """{"deviceId":"$IPHONE"}""",
         "mcp__XcodeBuildMCP__session_set_defaults" to """{"simulatorId":"$SIM"}""",
+        "mcp__XcodeBuildMCP__sync_xcode_defaults" to "{}",
+        "mcp__XCodeBuildMCP__tap" to "{}",
         "mcp__XcodeBuildMCP__xcode_ide_call_tool" to """{"remoteTool":"RunProject","arguments":{}}""",
+        "mcp__plugin_xcode-tools_ios-simulator__ui_tap" to """{"udid":"$SIM"}""",
+        "mcp__plugin_xcode-tools_ios-simulator__screenshot" to "{}",
+        "mcp__plugin_xcode-tools_appium-mcp__appium_gesture" to """{"action":"tap"}""",
+        "mcp__plugin_xcode-tools_maestro__run" to """{"device_id":"$SIM"}""",
+        "mcp__plugin_maestro-kit_XcodeBuildMCP__tap" to "{}",
         "mcp__ios-simulator__ui_tap" to """{"udid":"$SIM","x":1,"y":2}""",
         "mcp__iOS_Simulator__install_app" to """{"udid":"$SIM"}""",
         "mcp__ios-simulator__stop_recording" to "{}",
@@ -126,6 +133,12 @@ class DeviceServersTest {
         "mcp__maestro__cheat_sheet" to "{}",
         "mcp__maestro__run_on_cloud" to """{"device_model":"pixel_6"}""",
         "mcp__maestro__describe_cloud_run" to """{"device":"pixel_6"}""",
+        "mcp__maestro__run" to """{"device_id":"chromium","yaml":"x"}""",
+        "mcp__maestro__take_screenshot" to """{"device_id":"chromium"}""",
+        "mcp__appium__appium_documentation_query" to """{"query":"a"}""",
+        "mcp__appium__appium_skills" to "{}",
+        "mcp__plugin_maestro-kit_XcodeBuildMCP__list_sims" to "{}",
+        "mcp__plugin_appium-kit_xcode__XcodeRead" to "{}",
         "mcp__appium__select_device" to """{"platform":"ios"}""",
         "mcp__appium__generate_locators" to "{}",
         "mcp__appium__appium_prepare_ios_real_device" to """{"udid":"$IPHONE"}""",
@@ -137,6 +150,7 @@ class DeviceServersTest {
         "mcp__xcode__DeviceInteractionEndSession" to "{}",
         "mcp__dart__launch_app" to """{"root":"/a","device":"chrome"}""",
         "mcp__dart__launch_app" to """{"root":"/a","device":"macos"}""",
+        "mcp__dart__launch_app" to """{"root":"/a","device":"Chrome"}""",
         "mcp__dart__hot_reload" to "{}",
         "mcp__dart__run_tests" to "{}",
         "mcp__playwright__browser_click" to """{"device":"x"}""",
@@ -198,8 +212,12 @@ class DeviceServersTest {
         fun answer(tool: String, input: String = "{}") = call(tool, input).also { assertEquals(2, it.code, tool) }.err.trim()
         assertEquals("`ui_tap` can use another device. Name the leased one with `udid`, which is $SIM.", answer("mcp__ios-simulator__ui_tap"))
         assertEquals("`run` can use another device. Name the leased one with `device_id`, which is $SIM.", answer("mcp__maestro__run"))
-        assertEquals("`test_sim` can use another device. Name the leased one with `simulatorId`, which is $SIM.", answer("mcp__XcodeBuildMCP__test_sim", """{"simulatorName":"iPhone 17"}"""))
-        assertEquals("`session_set_defaults` can use another device. Name the leased one with `simulatorId`, which is $SIM.", answer("mcp__XcodeBuildMCP__session_set_defaults", """{"simulatorName":"iPhone 17"}"""))
+        assertEquals("`ui_tap` can use another device. Name the leased one with `udid`, which is $SIM.", answer("mcp__ios-simulator__ui_tap", """{"udid":"booted"}"""))
+        listOf("test_sim", "session_set_defaults").forEach { tool ->
+            listOf("""{"simulatorName":"iPhone 17"}""", """{"simulatorId":"$SIM","simulatorName":"iPhone 17"}""", """{"deviceId":"$IPHONE","simulatorName":"iPhone 17"}""").forEach { input ->
+                assertEquals("`$tool` can use another device. Name the leased one with only `simulatorId`, which is $SIM.", answer("mcp__XcodeBuildMCP__$tool", input))
+            }
+        }
         assertEquals(
             "`appium_session_management` can use another device. Name the leased one with `appium:udid` in `capabilities`, which is $SIM.",
             answer("mcp__appium__appium_session_management", """{"action":"create","platform":"ios","capabilities":"not json"}"""),
@@ -248,10 +266,45 @@ class DeviceServersTest {
     @Test
     fun `Xcode has names of its own for real devices`() {
         val session = "mcp__xcode__DeviceInteractionStartSession" to """{"deviceIdentifier":"CORE-DEVICE-1"}"""
+        lease(SIM)
         isBlocked(session)
+        assertContains(call(session.first, session.second).err, "Run `dawr claim --platform ios --kind real ")
 
         lease(IPHONE)
         passes(session)
+        isBlocked("mcp__xcode__DeviceInteractionStartSession" to """{"deviceIdentifier":"$SIM","deviceUUID":"$OTHER_SIM"}""")
+    }
+
+    @Test
+    fun `a phone that the server lists under another id has to go by the one of Dawr`() {
+        val install = "mcp__XcodeBuildMCP__install_app_device"
+        lease(SIM)
+        assertContains(call(install, """{"deviceId":"CORE-DEVICE-1"}""").err, "No lease for `install_app_device`. Run `dawr claim --platform ios --kind real ")
+
+        lease(IPHONE)
+        val answer = call(install, """{"deviceId":"CORE-DEVICE-1"}""")
+        assertEquals(2, answer.code)
+        assertEquals("`install_app_device` can use another device. Name the leased one with `deviceId`, which is $IPHONE.", answer.err.trim())
+        passes(install to """{"deviceId":"$IPHONE"}""")
+    }
+
+    @Test
+    fun `an Appium session on this computer needs the lease of the computer`() {
+        fun session(platform: String, capabilities: String) =
+            "mcp__appium__appium_session_management" to """{"action":"create","platform":"$platform","remoteServerUrl":"http://localhost:4723","capabilities":$capabilities}"""
+        val mac = arrayOf(
+            session("general", """"{\"platformName\":\"mac\",\"appium:automationName\":\"Mac2\"}""""),
+            session("general", """{"alwaysMatch":{"platformName":"Windows"}}"""),
+        )
+        lease(SIM)
+        isBlocked(*mac)
+        assertContains(call(mac[0].first, mac[0].second).err, "Run `dawr claim --platform desktop --owner ")
+
+        dawr("add", "my-mac", "--name", "This computer", "--kind", "desktop")
+        lease("my-mac")
+        passes(*mac)
+        isBlocked(session("ios", """{"platformName":"mac"}"""), session("general", """{"platformName":"ios"}"""))
+        assertContains(call("mcp__appium__appium_session_management", """{"action":"create","platform":"ios"}""").err, "`appium:udid` in `capabilities`, which is $SIM.")
     }
 
     @Test

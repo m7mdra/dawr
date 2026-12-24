@@ -237,16 +237,17 @@ It also checks the tools of these MCP servers. All other MCP servers pass.
 | --- | --- |
 | [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Tools that name no device |
 | [MobileBuildMCP, formerly XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) | Lists, builds, and tools for Mac apps and Swift packages |
-| [Appium MCP](https://github.com/appium/appium-mcp) | The list of devices, `generate_locators`, and ending a session |
-| [Maestro MCP](https://docs.maestro.dev/get-started/maestro-mcp) | The list of devices, help, and runs in the Maestro cloud |
+| [Appium MCP](https://github.com/appium/appium-mcp) | The list of devices, documentation, `generate_locators`, and ending a session |
+| [Maestro MCP](https://docs.maestro.dev/get-started/maestro-mcp) | The list of devices, help, web tests in Chromium, and runs in the Maestro cloud |
 | [ios-simulator-mcp](https://github.com/joshuayoes/ios-simulator-mcp) | `get_booted_sim_id` |
 | Xcode (`xcrun mcpbridge`) | Everything except `DeviceInteraction*`, `RunProject`, `RunAllTests`, `RunSomeTests` and `InvokeDebuggerCommand` |
 | [Dart and Flutter MCP](https://pub.dev/packages/dart_mcp_server) | Everything except `launch_app` on a phone, an emulator or a simulator |
 
 - The guard learns who has a lease from the last command with the lease id, so run `dawr renew LEASE` once after the claim. Each call counts as use of the device. The event log keeps which tools a lease has used, without what they typed.
-- A tool that names a device needs the lease of that device. A tool that could name its device has to do it, and the answer says where.
-- Some tools cannot name a device, because the server keeps it from an earlier call. They need a lease of a device of the right kind. The guard checks the call that sets the device, but not a default in a config file of the server.
-- Xcode does not say whether an app runs on this computer. To run one there, add the computer with `dawr add` and claim it.
+- A tool that names a device needs the lease of that device. A tool that could name its device has to do it, and the answer says where. It also gives the id to use, because some servers list an iPhone under another one.
+- Some tools cannot name a device, because the server keeps it from an earlier call. They need a lease of a device of the right kind. The guard checks the call that sets the device. It does not see a default from a config file, a saved profile or the selection in Xcode, or an Appium session that was chosen again.
+- Xcode has its own ids for real devices, so Dawr cannot tell which one a call uses. A lease of any iPhone is enough there.
+- Xcode does not say whether an app runs on this computer, and an Appium session can also control it. For those, add the computer with `dawr add` and claim it.
 - `hot_reload` and `flutter_driver_command` of the Dart server name an app and no device, so they pass. Do not use them on an app that another agent runs.
 - The guard finds a server by its name in Claude Code, so keep the usual one, such as `XcodeBuildMCP`, `maestro` or `ios-simulator`.
 - Phones that a server rents in a cloud are not in Dawr, so the guard blocks them.

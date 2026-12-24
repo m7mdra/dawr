@@ -71,7 +71,7 @@ class GuardCommandTest {
                     ]
                   },
                   {
-                    "matcher": "mcp__.*(__mobile_|[Xx]code|[Mm]obile[Bb]uild|[Ii][Oo][Ss][-_][Ss]im|__ui_|[Mm]aestro|[Aa]ppium|__DeviceInteraction|__launch_app)",
+                    "matcher": "mcp__.*(__mobile_|[Xx][Cc]ode|[Mm]obile[Bb]uild|[Ii][Oo][Ss][-_][Ss]im|__ui_|[Mm]aestro|[Aa]ppium|__DeviceInteraction|__launch_app)",
                     "hooks": [
                       {
                         "type": "command",

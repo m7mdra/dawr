@@ -3,8 +3,8 @@ package dawr.core
 import java.sql.Connection
 
 /**
- * The devices that a call of an MCP tool uses: the ones that it [names], or else any device of the [kinds]. That is also
- * enough for a name that Dawr does not know. With a [parameter], the tool could name its device there and has to do it.
+ * The devices that a call of an MCP tool uses: the ones that it [names], or else any device of the [kinds]. That also goes
+ * for a name that Dawr does not know. With a [parameter], the tool has to name a device there that Dawr knows.
  */
 class DeviceUse(val names: Set<String> = emptySet(), val kinds: Set<DeviceKind> = emptySet(), val parameter: String? = null)
 
@@ -19,12 +19,14 @@ fun Ledger.toolDenial(agent: AgentRef?, tool: String, use: DeviceUse, now: Long)
     val mine = named.mapValues { (_, device) -> held.firstOrNull { it.deviceId == device?.id } }
     val missing = mine.entries.firstOrNull { (name, lease) -> lease == null && (use.kinds.isEmpty() || named[name] != null) }?.key
     if (missing != null) return noToolLease(tool, missing, named[missing])
-    val leased = mine.values.filterNotNull().ifEmpty { held.filter { lease -> known.any { it.id == lease.deviceId && it.kind in use.kinds } } }.distinctBy { it.id }
-    if (leased.isEmpty()) return noToolLease(tool, use)
-    if (use.parameter != null) {
-        val value = leased.singleOrNull()?.let { lease -> known.first { it.id == lease.deviceId }.nativeId }
-        return "`$tool` can use another device. Name the leased one with ${use.parameter}${value?.let { ", which is $it" }.orEmpty()}."
+    val open = use.names.isEmpty() || mine.values.any { it == null }
+    val fitting = if (open) held.mapNotNull { lease -> known.firstOrNull { it.id == lease.deviceId && it.kind in use.kinds }?.let { lease to it } } else emptyList()
+    if (open && fitting.isEmpty()) return noToolLease(tool, use)
+    if (open && use.parameter != null) {
+        val value = fitting.singleOrNull()?.let { (_, device) -> ", which is ${device.nativeId}" }.orEmpty()
+        return "`$tool` can use another device. Name the leased one with ${use.parameter}$value."
     }
+    val leased = (mine.values.filterNotNull() + fitting.map { (lease, _) -> lease }).distinctBy { it.id }
     // The agent has the lease, so a busy ledger is no reason to stop it.
     runCatching { leased.forEach { noteUse(it, tool, now) } }
     return null
@@ -33,7 +35,8 @@ fun Ledger.toolDenial(agent: AgentRef?, tool: String, use: DeviceUse, now: Long)
 /** For a tool that says nothing about its device, or for a ledger that does not exist yet. */
 fun noToolLease(tool: String, use: DeviceUse): String {
     if (use.names.isNotEmpty() && use.kinds.isEmpty()) return noToolLease(tool, use.names.first(), null)
-    val platform = use.kinds.map { it.platform }.filter { it != DeviceKind.DESKTOP.platform }.distinct().singleOrNull()?.let { "--platform $it " }.orEmpty()
+    val platforms = use.kinds.map { it.platform }.distinct()
+    val platform = ((platforms - DeviceKind.DESKTOP.platform).singleOrNull() ?: platforms.singleOrNull())?.let { "--platform $it " }.orEmpty()
     val kind = WantedKind.entries.firstOrNull { it.kinds.containsAll(use.kinds) }?.let { "--kind ${it.id} " }.orEmpty()
     return "No lease for `$tool`. Run `dawr claim $platform$kind$HOW_TO_CLAIM $ALREADY_LEASED"
 }
