@@ -15,6 +15,7 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     otherPlatform(call, mine)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     if (call.tool == "android") return androidChoice(call, mine, known)
+    if (call.tool == "flutter" || call.tool == "maestro") return crossPlatformChoice(call, mine)
     if (call.tool == "applesimutils") return filterChoice(call, mine)
     if (call.tool == "marathon") return everyDevice(call, mine, known)
     if (call.tool == "gmtool" && deviceTool("gmtool")?.usesDevice(call.args) == true && "--all" in call.args) {
@@ -24,8 +25,23 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
         !run.canName -> cannotName(call, run)
-        device != null && (device.equals(mine.nativeId, ignoreCase = true) || device.startsWith("$")) -> null
+        device != null && isLeased(device, mine) -> null
         else -> "`${shown(call)}` can use another device. Name the leased one ${howToName(call)}"
+    }
+}
+
+/** A variable counts, because `dawr exec` sets those of the leased device. The id of a computer is any text, which can match a phone. */
+private fun isLeased(name: String, mine: Device) = mine.kind != DeviceKind.DESKTOP && name.equals(mine.nativeId, ignoreCase = true) || name.startsWith("$")
+
+/** Flutter and Maestro take the only device that is connected, and with some options every one. */
+private fun crossPlatformChoice(call: ToolCall, mine: Device): String? {
+    val how = howToNameDevice(call) ?: return null
+    val names = if (call.tool == "flutter") listOfNotNull(flutterDevice(call.args)) else maestroDevices(call.args)
+    return when {
+        names.isNotEmpty() && names.all { isLeased(it, mine) } -> null
+        mine.kind != DeviceKind.DESKTOP -> "`${shown(call)}` can use another device. Name the leased one $how"
+        call.tool == "flutter" -> "`${shown(call)}` can use another device. Name the computer, for example with `-d macos`."
+        else -> "`${shown(call)}` can use a phone or a simulator, and this lease covers none."
     }
 }
 
@@ -33,11 +49,15 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
 private fun otherPlatform(call: ToolCall, mine: Device): String? {
     val platform = appRun(call)?.platform ?: call.tool?.let(::deviceTool)?.takeIf { it.usesDevice(call.args) }?.platform ?: return null
     if (platform == mine.kind.platform || mine.kind == DeviceKind.DESKTOP && buildsForMac(call)) return null
+    if (mine.kind == DeviceKind.DESKTOP && call.tool == "xcodebuild") {
+        return "`${shown(call)}` can use a phone or a simulator, and this lease covers none. For the computer, use `-destination 'platform=macOS'`."
+    }
     return "`${shown(call)}` works on ${if (platform == "android") "Android" else "iOS"} devices, and this lease covers none."
 }
 
 private fun buildsForMac(call: ToolCall) =
-    call.tool == "xcodebuild" && call.args.zipWithNext().filter { (option, _) -> option == "-destination" }.all { (_, value) -> "platform=macOS" in value }
+    call.tool == "xcodebuild" && call.args.zipWithNext().filter { (option, _) -> option == "-destination" }
+        .all { (_, value) -> value.startsWith("generic/") || "platform=macOS" in value }
 
 private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device>): String? {
     val (command, target) = simctlWords(args).let { it.firstOrNull() to it.getOrNull(1) }
@@ -53,7 +73,7 @@ private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device
 /** Without a filter it takes every simulator. */
 private fun filterChoice(call: ToolCall, mine: Device): String? {
     val id = optionValue(call.args, setOf("--byId", "--byID", "--byUDID"))
-    if (deviceTool("applesimutils")?.usesDevice(call.args) != true || id.equals(mine.nativeId, ignoreCase = true) || id?.startsWith("$") == true) return null
+    if (deviceTool("applesimutils")?.usesDevice(call.args) != true || id != null && isLeased(id, mine)) return null
     return "`${shown(call)}` can use another simulator. Name the leased one with `--byId \"{device}\"`."
 }
 

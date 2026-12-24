@@ -5,6 +5,7 @@ import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -39,6 +40,10 @@ class GuardTest {
         "uvx pymobiledevice3@latest syslog live",
         "uvx --from 'pymobiledevice3>4' pymobiledevice3 syslog live",
         "uv run --link-mode copy adb shell",
+        "uv run --python-preference only-managed adb shell",
+        "uv run --python-fetch manual adb shell",
+        "uvx --trusted-host h pymobiledevice3 syslog live",
+        "uvx --config-settings a=b pymobiledevice3 syslog live",
         "uv run --resolution lowest adb shell",
         "uvx --prerelease allow pymobiledevice3 syslog live",
         "uvx -c c.txt pymobiledevice3 syslog live",
@@ -87,6 +92,18 @@ class GuardTest {
         "uvx pymobiledevice3 usbmux list",
         "uv pip install scrcpy",
     ) { command -> assertNull(denial(command)) }
+
+    @Test
+    fun `the answer says how Flutter and Maestro name the device`() {
+        val flutter = "Name the device there with `-d \"{device}\"`."
+        assertContains(assertNotNull(denial("flutter run")), flutter)
+        assertContains(assertNotNull(denial("cd app && flutter test integration_test")), flutter)
+        assertContains(assertNotNull(denial("flutter run -d chrome -d all")), flutter)
+        assertContains(assertNotNull(denial("maestro test a.yaml")), "Name the device there with `--device \"{device}\"` right after `maestro`.")
+        listOf("flutter run -d macos", "flutter emulators --launch a", "maestro -p web test a.yaml", "maestro start-device --platform android")
+            .forEach { assertFalse("Name the device" in assertNotNull(denial(it), it), it) }
+        assertNull(denial("flutter run -d Chrome"))
+    }
 
     @Test
     fun `the answer keeps the tool that prepares the project`() {

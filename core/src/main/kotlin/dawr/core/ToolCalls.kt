@@ -130,14 +130,15 @@ private fun startedByPython(call: ToolCall): Started? {
 }
 
 private val miseOptions = setOf("-C", "--cd", "-E", "--env", "-j", "--jobs")
-/** The options of `uv run` and `uvx` that take a value. */
+/** The options of `uv run` and `uvx` that take a value. The help of uv leaves out the last four. */
 private val uvOptions = (
     "--allow-insecure-host -b --build-constraints -c -C --cache-dir --color --config-file --config-setting --config-settings-package " +
         "--constraints --default-index --directory --env-file --exclude-newer --exclude-newer-package --extra --extra-index-url -f --find-links " +
         "--fork-strategy --from --group -i --index --index-strategy --index-url --keyring-provider --link-mode --no-binary-package " +
         "--no-build-isolation-package --no-build-package --no-editable-package --no-extra --no-group --no-sources-package --only-group --overrides -p " +
         "-P --package --prerelease --project --python --python-platform --refresh-package --reinstall-package --resolution --torch-backend " +
-        "--upgrade-group --upgrade-package -w --with --with-editable --with-requirements"
+        "--upgrade-group --upgrade-package -w --with --with-editable --with-requirements " +
+        "--config-settings --python-fetch --python-preference --trusted-host"
     ).split(" ").toSet()
 
 /** These start a command with the tools of a project, such as `mise exec node@24 -- npm test`. */

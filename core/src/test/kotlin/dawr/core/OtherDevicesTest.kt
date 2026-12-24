@@ -115,6 +115,75 @@ class OtherDevicesTest {
     }
 
     @Test
+    fun `Flutter has to name the leased device`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        val commands = listOf("run", "drive --target=a.dart", "attach", "install", "logs", "screenshot", "test integration_test", "run --release")
+
+        for (command in commands.map { "flutter $it" }) {
+            refusals(mine, command, "$command -d all", "$command -d UNKNOWN", "$command -d emulator", "$command -d emulator-5554 -d all", "$command -d", "fvm $command")
+                .forEach { (text, answer) -> assertNotNull(answer, text) }
+            refusals(mine, "$command -d emulator-5554", "$command -demulator-5554", "$command --device-id emulator-5554", "$command --device-id=EMULATOR-5554", "$command -d \"\$ANDROID_SERIAL\"", "$command -h")
+                .forEach { (text, answer) -> assertNull(answer, text) }
+            assertNull(refusals(simulator, "$command -d $udid").values.single(), command)
+            assertNotNull(refusals(simulator, "$command -d UNKNOWN").values.single(), command)
+        }
+        assertEquals("`flutter run` can use another device. Name the leased one with `-d \"{device}\"`.", check("flutter", "run"))
+        assertNull(check("flutter", "-d", "emulator-5554", "run"))
+        assertNotNull(check("flutter", "-d", "all", "run"))
+    }
+
+    @Test
+    fun `Flutter runs without a phone with every lease`() {
+        val computer = known.first { it.kind == DESKTOP }
+        val commands = arrayOf(
+            "flutter run -d chrome", "flutter run -d Chrome", "flutter run -d web-server", "flutter run -d macos", "flutter run -d macOS", "flutter run -d linux", "flutter run -d windows",
+            "flutter test", "flutter test test/a_test.dart", "flutter build apk", "flutter build ios", "flutter devices", "flutter pub get", "flutter emulators --launch Pixel_7", "flutter",
+        )
+
+        listOf(mine, computer).forEach { device -> refusals(device, *commands).forEach { (command, answer) -> assertNull(answer, "$command, ${device.id}") } }
+        assertNotNull(check("flutter", "run", "-d", "chrome", "-d", "all"))
+        refusals(computer, "flutter run -d mac", "maestro --device mac test a.yaml").forEach { (command, answer) -> assertNotNull(answer, command) }
+        assertEquals("`flutter run` can use another device. Name the computer, for example with `-d macos`.", refusals(computer, "flutter run").values.single())
+    }
+
+    @Test
+    fun `Maestro has to name the leased device`() {
+        for (command in listOf("test a.yaml", "test --shard-all 2 flows", "record a.yaml", "hierarchy", "query text=a", "studio")) {
+            refusals(
+                mine, "maestro $command", "maestro --device UNKNOWN $command", "maestro --device emulator-5554,UNKNOWN $command", "maestro -p android $command", "maestro --device= $command",
+                "maestro -p web --device UNKNOWN $command", "maestro --device emulator-5554 --udid UNKNOWN $command",
+            ).forEach { (text, answer) -> assertNotNull(answer, text) }
+            refusals(
+                mine, "maestro --device emulator-5554 $command", "maestro --udid=emulator-5554 $command", "maestro -p android --device \"\$ANDROID_SERIAL\" $command", "maestro --platform web $command",
+                "maestro --device chromium $command", "maestro $command --help",
+            ).forEach { (text, answer) -> assertNull(answer, text) }
+        }
+        assertNull(check("maestro", "test", "--device", "emulator-5554", "a.yaml"))
+        assertNull(check("maestro", "test", "-p", "web", "a.yaml"))
+        listOf("--version", "login", "cloud a.apk flows", "list-devices", "check-syntax a.yaml", "mcp", "start-device --platform android")
+            .forEach { assertNull(refusals(mine, "maestro $it").values.single(), it) }
+
+        assertEquals("`maestro test a.yaml` can use another device. Name the leased one with `--device \"{device}\"` right after `maestro`.", check("maestro", "test", "a.yaml"))
+        assertEquals(
+            "`maestro test a.yaml` can use a phone or a simulator, and this lease covers none.",
+            refusals(known.first { it.kind == DESKTOP }, "maestro test a.yaml").values.single(),
+        )
+    }
+
+    @Test
+    fun `a build for the computer has to say so`() {
+        val computer = known.first { it.kind == DESKTOP }
+
+        assertEquals(
+            "`xcodebuild test -destination 'name=My Mac'` can use a phone or a simulator, and this lease covers none. For the computer, use `-destination 'platform=macOS'`.",
+            refusals(computer, "xcodebuild test -destination 'name=My Mac'").values.single(),
+        )
+        refusals(computer, "xcodebuild build -destination platform=macOS", "xcodebuild build -destination generic/platform=iOS -destination platform=macOS")
+            .forEach { (command, answer) -> assertNull(answer, command) }
+        assertNotNull(refusals(computer, "xcodebuild test -destination 'platform=iOS Simulator' -destination platform=macOS").values.single())
+    }
+
+    @Test
     fun `simctl has to name the leased simulator`() {
         val simulator = known.first { it.kind == IOS_SIM }
         refusals(
@@ -250,7 +319,7 @@ class OtherDevicesTest {
     fun `lists, builds and tools of both platforms run with every lease`() {
         val computer = known.first { it.kind == DESKTOP }
         known.filter { it.state == ONLINE }.forEach { device ->
-            refusals(device, "adb devices", "xcrun simctl list", "xcrun devicectl list devices", "./gradlew assembleDebug", "./gradlew installDist", "flutter test", "maestro test a.yaml", "npm test", "xcodebuild build -scheme A", "dawr exec 1-abcdefgh -- adb shell ls")
+            refusals(device, "adb devices", "xcrun simctl list", "xcrun devicectl list devices", "./gradlew assembleDebug", "./gradlew installDist", "flutter test", "maestro list-devices", "npm test", "xcodebuild build -scheme A", "dawr exec 1-abcdefgh -- adb shell ls")
                 .forEach { (command, answer) -> assertNull(answer, "$command, ${device.id}") }
         }
         refusals(computer, "xcodebuild test -scheme A -destination 'platform=macOS'", "xcodebuild test -scheme A -destination 'platform=macOS,variant=Mac Catalyst'")

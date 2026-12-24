@@ -54,14 +54,14 @@
   });
 
   // Answers of the real `dawr guard`. It says nothing when a command may run.
-  const claim = (command, platform) => `No lease for \`${command}\`. Run \`dawr claim ${platform}--owner "YOUR NAME" --purpose "YOUR TASK"\`, then \`dawr exec LEASE -- ${command}\`. Do not work around this.`;
+  const claim = (command, platform, hint = "") => `No lease for \`${command}\`. Run \`dawr claim ${platform}--owner "YOUR NAME" --purpose "YOUR TASK"\`, then \`dawr exec LEASE -- ${command}\`.${hint} Do not work around this.`;
   const answers = [
     ["adb install app.apk", claim("adb install app.apk", "--platform android ")],
     ["dawr exec 7-k3f9x2mq -- adb install app.apk", null, "It goes through a lease. Dawr checks the lease when it runs the command."],
     ["adb devices", null, "It only asks a question and changes nothing on a device."],
     ["./gradlew assembleDebug", null, "A plain build needs no device."],
     ["./gradlew connectedDebugAndroidTest", claim("./gradlew connectedDebugAndroidTest", "--platform android ")],
-    ["maestro test login.yaml", claim("maestro test login.yaml", "")],
+    ["maestro test login.yaml", claim("maestro test login.yaml", "", " Name the device there with `--device \"{device}\"` right after `maestro`.")],
     ["adb kill-server", "`adb kill-server` cuts off every other agent. Do not run it. Stop your own process by its id."],
   ];
   const buttons = answers.map(([command, blocked, reason]) => {
