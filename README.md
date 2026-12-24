@@ -101,7 +101,7 @@ dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d "{device}"
 | `DAWR_DEVICE` | The id that `dawr list` shows |
 | `DAWR_LEASE` | The number of the lease, without the secret |
 
-`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and commands of React Native, Expo and the Android CLI that do not name the leased device:
+`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and commands of React Native, Expo and the Android CLI that do not name the leased device. A tool for Android needs the lease of an Android device, and one for iOS the lease of an iOS device:
 
 ```sh
 dawr exec 7-k3f9x2mq -- npx expo run:android --device "{device}"

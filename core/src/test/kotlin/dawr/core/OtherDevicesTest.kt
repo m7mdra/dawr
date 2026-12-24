@@ -85,11 +85,6 @@ class OtherDevicesTest {
             arrayOf("yarn", "workspace", "mobile", "expo", "run:android", "--device", "UNKNOWN"),
             arrayOf("sh", "-c", "nohup ".repeat(1_000) + "ls"),
             arrayOf("npx", "expo", "start", "--android"),
-            arrayOf("xcrun", "simctl", "install", "booted", "x.app"),
-            arrayOf("xcrun", "simctl", "launch", "--console", "booted", "com.example"),
-            arrayOf("sh", "-c", "xcrun simctl shutdown all"),
-            arrayOf("xcrun", "simctl", "erase", "all"),
-            arrayOf("xcrun", "simctl", "--set", "folder", "--profiles", "folder", "boot", "booted"),
         ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
         assertEquals(
             "`npm run android --device emulator-5554` can use another device. Name the leased one after `--` with `--device \"{device}\"`, or with `--udid \"{device}\"` for React Native on iOS.",
@@ -115,9 +110,19 @@ class OtherDevicesTest {
             arrayOf("npm", "run", "build"),
             arrayOf("xcrun", "simctl", "list", "devices", "booted"),
             arrayOf("xcrun", "simctl", "list", "booted"),
-            arrayOf("xcrun", "simctl", "privacy", "X", "grant", "all", "com.example"),
             arrayOf("echo", "booted"),
         ).forEach { assertNull(check(*it), it.joinToString(" ")) }
+    }
+
+    @Test
+    fun `simctl has to name the leased simulator`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        refusals(
+            simulator, "xcrun simctl install booted x.app", "xcrun simctl launch --console booted com.example", "xcrun simctl shutdown all", "xcrun simctl erase all",
+            "xcrun simctl --set folder --profiles folder boot booted",
+        ).forEach { (command, answer) -> assertEquals("Name the leased one with \"{device}\".", answer?.substringAfter(". "), command) }
+        refusals(simulator, "xcrun simctl list devices booted", "xcrun simctl list booted", "xcrun simctl privacy X grant all com.example")
+            .forEach { (command, answer) -> assertNull(answer, command) }
     }
 
     @Test
@@ -210,6 +215,47 @@ class OtherDevicesTest {
         val phone = Device("android:PHONE0003", ANDROID_REAL, "PHONE0003", "Pixel_7", null, ONLINE)
 
         assertNotNull(otherDeviceIn(listOf("android", "emulator", "stop", "Pixel_7"), phone, known + phone))
+    }
+
+    private fun refusals(mine: Device, vararg commands: String) = commands.associateWith { otherDeviceIn(listOf("sh", "-c", it), mine, known) }
+
+    @Test
+    fun `a tool of the other platform is refused`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        val computer = known.first { it.kind == DESKTOP }
+        val android = arrayOf("adb install a.apk", "adb shell ls", "./gradlew connectedAndroidTest", "fastboot reboot", "scrcpy", "emulator -avd test", "mkdir x && adb logcat")
+        val ios = arrayOf("xcrun simctl boot $udid", "xcrun devicectl device install app --device $udid a.app", "ideviceinstaller -i a.ipa", "xcodebuild test -scheme A -destination 'id=$udid'", "open -a Simulator")
+
+        listOf(simulator, computer).forEach { device ->
+            refusals(device, *android).forEach { (command, answer) -> assertEquals("works on Android devices, and this lease covers none.", answer?.substringAfterLast("` "), "$command, ${device.id}") }
+        }
+        listOf(mine, computer).forEach { device ->
+            refusals(device, *ios).forEach { (command, answer) -> assertNotNull(answer, "$command, ${device.id}") }
+        }
+        assertEquals("`adb install a.apk` works on Android devices, and this lease covers none.", refusals(simulator, "cd app && adb install a.apk").values.single())
+        assertEquals("`ideviceinfo` works on iOS devices, and this lease covers none.", refusals(mine, "ideviceinfo").values.single())
+    }
+
+    @Test
+    fun `an app does not start on the other platform`() {
+        val simulator = known.first { it.kind == IOS_SIM }
+        assertEquals(
+            "`npx expo run:android --device $udid` works on Android devices, and this lease covers none.",
+            refusals(simulator, "npx expo run:android --device $udid").values.single(),
+        )
+        assertEquals("`npx react-native run-ios --udid emulator-5554` works on iOS devices, and this lease covers none.", refusals(mine, "npx react-native run-ios --udid emulator-5554").values.single())
+    }
+
+    @Test
+    fun `lists, builds and tools of both platforms run with every lease`() {
+        val computer = known.first { it.kind == DESKTOP }
+        known.filter { it.state == ONLINE }.forEach { device ->
+            refusals(device, "adb devices", "xcrun simctl list", "xcrun devicectl list devices", "./gradlew assembleDebug", "./gradlew installDist", "flutter test", "maestro test a.yaml", "npm test", "xcodebuild build -scheme A", "dawr exec 1-abcdefgh -- adb shell ls")
+                .forEach { (command, answer) -> assertNull(answer, "$command, ${device.id}") }
+        }
+        refusals(computer, "xcodebuild test -scheme A -destination 'platform=macOS'", "xcodebuild test -scheme A -destination 'platform=macOS,variant=Mac Catalyst'")
+            .forEach { (command, answer) -> assertNull(answer, command) }
+        assertNotNull(refusals(computer, "xcodebuild test -scheme A -destination 'platform=macOS' -destination 'platform=iOS Simulator,name=iPhone 17'").values.single())
     }
 
     @Test
