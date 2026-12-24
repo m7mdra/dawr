@@ -48,6 +48,22 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 
 The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this number, `dawr --version` prints it, and the app compares it with the tag of the newest release. So change it before you build a release, and use it as the tag, such as `v1.1.0`. Other tags, drafts and pre-releases are ignored. The Mac app does not build with a version that starts with 0.
 
+### Files of a release
+
+```sh
+./gradlew :app:releaseFiles
+```
+
+This puts the app for Macs with Apple silicon and its checksum into `app/build/release`. It publishes nothing. When a release holds both files, this installs Dawr, and later updates it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/m7mdra/dawr/main/scripts/install.sh | sh
+```
+
+There is no release yet. `sh scripts/install.sh --from app/build/release` installs your own build in the same way.
+
+The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use, and puts the old app back when the new one does not work. `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
+
 ## Commands
 
 | Command | What it does |
