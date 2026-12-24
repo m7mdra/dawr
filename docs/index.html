@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dawr: test devices, one agent at a time</title>
-<meta name="description" content="Dawr lets coding agents take turns on phones, emulators and simulators. It is a command-line tool and a small desktop app, free and open source, made for macOS.">
+<meta name="description" content="Dawr lets coding agents take turns on phones, emulators and simulators. It is a command-line tool and a small desktop app, free and open source, for macOS and Linux.">
 <link rel="canonical" href="https://m7mdra.sd/dawr/">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -47,7 +47,7 @@
       <h1>Test devices, one agent at a time</h1>
       <p class="lede">Dawr lets coding agents take turns on your phones, emulators and simulators. An agent claims a device, runs its commands on it and gives it back. If the device is taken, the agent waits in a queue.</p>
       <p class="cta"><a class="btn light" href="#start">Get started</a><a class="btn line" href="https://github.com/m7mdra/dawr">View on GitHub</a></p>
-      <p class="fine">Free and open source. Made for macOS. The name is Arabic: <span lang="ar" dir="rtl">&#1583;&#1608;&#1585;</span> means “turn”.</p>
+      <p class="fine">Free and open source, for macOS and Linux. The name is Arabic: <span lang="ar" dir="rtl">&#1583;&#1608;&#1585;</span> means “turn”.</p>
     </div>
     <figure class="line-art">
       <svg viewBox="0 0 600 430" role="img" aria-labelledby="art-text">
@@ -221,19 +221,16 @@ idle timeout: 30m</pre>
 <section id="start">
   <div class="in">
     <h2>Get started</h2>
-    <p class="intro">There is no download yet, so you build Dawr from source. You need a JDK, version 17 or later. Gradle gets the rest.</p>
+    <p class="intro">One command installs Dawr, and later updates it. It works on Macs with Apple silicon, and on Debian 12, Ubuntu 22.04 and newer ones with an x86-64 processor.</p>
     <div class="ways">
       <div>
-        <h3>The app</h3>
-        <p>It brings its own <code>dawr</code> command, which you link from the Options menu.</p>
-        <div class="code"><pre id="c1">git clone https://github.com/m7mdra/dawr.git
-cd dawr
-./gradlew :app:createDistributable
-open app/build/compose/binaries/main/app</pre><button type="button" data-copy="c1">Copy</button></div>
+        <h3>Install the app</h3>
+        <p>It brings its own <code>dawr</code> command. Open the app and choose “Install the dawr command” under Options. To install by hand, take a file from the <a href="https://github.com/m7mdra/dawr/releases/latest">newest release</a>.</p>
+        <div class="code"><pre id="c1">curl -fsSL https://github.com/m7mdra/dawr/releases/latest/download/install.sh | sh</pre><button type="button" data-copy="c1">Copy</button></div>
       </div>
       <div>
-        <h3>Only the command</h3>
-        <p>It works the same without the app. Both use one ledger in <code>~/.dawr</code>.</p>
+        <h3>Build only the command</h3>
+        <p>You need a JDK, version 17 or later. Gradle gets the rest. The command works the same without the app. Both use one ledger in <code>~/.dawr</code>.</p>
         <div class="code"><pre id="c2">git clone https://github.com/m7mdra/dawr.git
 cd dawr
 ./gradlew :cli:installDist
@@ -248,8 +245,8 @@ cli/build/install/dawr/bin/dawr list</pre><button type="button" data-copy="c2">C
         <p>In Claude Code, add the guard as well. <code>dawr hook-config</code> prints the settings for it.</p>
         <h3>Know the limits</h3>
         <ul>
-          <li>Dawr is made for macOS. On Linux the tests pass, with Android devices only. Windows is not supported yet.</li>
-          <li>The app that you build is not signed, unless you sign it with your own certificate.</li>
+          <li>On Linux, Dawr finds Android devices only. Windows is not supported.</li>
+          <li>The app is not signed with an Apple certificate. macOS stops the one from the disk image until you allow it in System Settings. The install command does not need that.</li>
           <li>Dawr does not see a command that runs without <code>dawr exec</code>.</li>
           <li>Two computers do not see each other's leases. Connect a phone on Wi-Fi to one of them only.</li>
         </ul>
