@@ -33,6 +33,7 @@ import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
+import java.net.URI
 import java.time.Clock
 
 private val onMac = System.getProperty("os.name").startsWith("Mac")
@@ -40,13 +41,16 @@ private val onMac = System.getProperty("os.name").startsWith("Mac")
 fun main(args: Array<String>) {
     // Lets macOS color the icon in its menu bar.
     System.setProperty("apple.awt.enableTemplateImages", "true")
-    val desk = Desk(DawrHome.resolve(), deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
-    application { App(desk, loginItem(), commandLink(), startHidden = BACKGROUND in args) }
+    val home = DawrHome.resolve()
+    val desk = Desk(home, deviceProviders(), Clock.systemDefaultZone(), System.getProperty("user.name"))
+    val updates = updates(home)
+    application { App(desk, loginItem(), commandLink(), updates, startHidden = BACKGROUND in args) }
 }
 
 @Composable
-private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, startHidden: Boolean) {
+private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, updates: Updates?, startHidden: Boolean) {
     val state by desk.state.collectAsState()
+    val release = updates?.release?.collectAsState()?.value
     val scope = rememberCoroutineScope()
     val tray = rememberTrayState()
     val window = rememberWindowState(size = DpSize(1080.dp, 800.dp))
@@ -61,6 +65,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
 
     LaunchedEffect(desk) { desk.run { open && !window.isMinimized } }
     LaunchedEffect(desk) { tray.announce(desk.news) }
+    LaunchedEffect(updates) { updates?.run() }
     LaunchedEffect(Unit) { onDockClick(::show) }
     fun perform(action: Action) = scope.launch(Dispatchers.IO) { desk.perform(action) }
 
@@ -68,6 +73,7 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
         val waiting = state.board?.queue.orEmpty().size
         Tray(remember(waiting) { TrayIcon(waiting, template = onMac) }, tray, tooltip = "Dawr: ${state.board?.summary() ?: "no ledger"}", onAction = ::show) {
             Item("Show Dawr", onClick = ::show)
+            if (release != null) Item(release.notice()) { openPage(release.page) }
             Item("Quit", onClick = ::exitApplication)
         }
     }
@@ -80,7 +86,8 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
         DeskTheme {
             Box(Modifier.fillMaxSize()) {
                 DeskScreen(state, { perform(it) }) {
-                    OptionsMenu(loginItem, commandLink, ::copyToClipboard) { scope.launch { messages.showSnackbar(it) } }
+                    if (release != null) UpdateButton(release, ::openPage)
+                    OptionsMenu(loginItem, commandLink, updates, ::copyToClipboard) { scope.launch { messages.showSnackbar(it) } }
                 }
                 Messages(messages, Modifier.align(Alignment.BottomCenter))
             }
@@ -93,6 +100,11 @@ private fun onDockClick(show: () -> Unit) {
     if (!Desktop.isDesktopSupported()) return
     val desktop = Desktop.getDesktop()
     if (desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) desktop.addAppEventListener(AppReopenedListener { show() })
+}
+
+/** Some Linux desktops cannot open a page for a program. Then the address is in the clipboard. */
+private fun openPage(address: String) {
+    runCatching { Desktop.getDesktop().browse(URI(address)) }.onFailure { copyToClipboard(address) }
 }
 
 private fun copyToClipboard(text: String) = Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
