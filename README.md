@@ -101,10 +101,11 @@ dawr exec 7-k3f9x2mq --max 3h -- flutter test integration_test -d "{device}"
 | `DAWR_DEVICE` | The id that `dawr list` shows |
 | `DAWR_LEASE` | The number of the lease, without the secret |
 
-`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and commands of Flutter, React Native, Expo, Maestro and the Android CLI that do not name the leased device. A tool for Android needs the lease of an Android device, and one for iOS the lease of an iOS device:
+`exec` exits 64 and runs nothing when the command names another device that Dawr knows, or when it uses `adb -d`, `-e` or `-t`. It also refuses `simctl` with `booted` or `all`, and commands of Flutter, Patrol, React Native, Expo, Maestro and the Android CLI that do not name the leased device. A tool for Android needs the lease of an Android device, and one for iOS the lease of an iOS device:
 
 ```sh
 dawr exec 7-k3f9x2mq -- flutter run -d "{device}"
+dawr exec 7-k3f9x2mq -- patrol test -d "{device}"
 dawr exec 7-k3f9x2mq -- maestro --device "{device}" test login.yaml
 dawr exec 7-k3f9x2mq -- npx expo run:android --device "{device}"
 dawr exec 7-k3f9x2mq -- npx react-native run-ios --udid "{device}"
@@ -114,7 +115,7 @@ dawr exec 7-k3f9x2mq -- android input --device="{device}" key back
 dawr exec 7-k3f9x2mq -- android emulator stop "{device}"
 ```
 
-It reads only the command line, so it does not see what a script does. The command line also goes into the event log, which every agent can read. Dawr hides the passwords, tokens and typed text that it recognizes there, but it cannot find all of them. Keep them in a file that your script reads.
+It reads only the command line, so it does not see what a script does, or that a flow of Maestro runs in a browser. Use `maestro -p web test login.yaml` for such a flow. The command line also goes into the event log, which every agent can read. Dawr hides the passwords, tokens and typed text that it recognizes there, but it cannot find all of them. Keep them in a file that your script reads.
 
 The event log keeps what happened to each device: claims, also those that found everything busy, commands with their time and exit code, requests and answers, and commands that the guard blocked. It does not keep what a command prints, and it deletes events after 30 days. `dawr status` shows the last events, and the app shows more.
 

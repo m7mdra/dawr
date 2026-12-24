@@ -15,7 +15,7 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     otherPlatform(call, mine)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     if (call.tool == "android") return androidChoice(call, mine, known)
-    if (call.tool == "flutter" || call.tool == "maestro") return crossPlatformChoice(call, mine)
+    if (call.tool in setOf("flutter", "patrol", "maestro")) return crossPlatformChoice(call, mine)
     if (call.tool == "applesimutils") return filterChoice(call, mine)
     if (call.tool == "marathon") return everyDevice(call, mine, known)
     if (call.tool == "gmtool" && deviceTool("gmtool")?.usesDevice(call.args) == true && "--all" in call.args) {
@@ -33,15 +33,21 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
 /** A variable counts, because `dawr exec` sets those of the leased device. The id of a computer is any text, which can match a phone. */
 private fun isLeased(name: String, mine: Device) = mine.kind != DeviceKind.DESKTOP && name.equals(mine.nativeId, ignoreCase = true) || name.startsWith("$")
 
-/** Flutter and Maestro take the only device that is connected, and with some options every one. */
+/** These tools take a device that is connected, and with some options every one. */
 private fun crossPlatformChoice(call: ToolCall, mine: Device): String? {
     val how = howToNameDevice(call) ?: return null
-    val names = if (call.tool == "flutter") listOfNotNull(flutterDevice(call.args)) else maestroDevices(call.args)
+    val names = when (call.tool) {
+        "flutter" -> listOfNotNull(flutterDevice(call.args))
+        "patrol" -> patrolDevices(call.args)
+        else -> maestroDevices(call.args)
+    }
+    // Only the flow says that it runs in a browser.
+    val inBrowser = if (call.tool == "maestro") " For a flow in the browser, use `maestro -p web`." else ""
     return when {
         names.isNotEmpty() && names.all { isLeased(it, mine) } -> null
-        mine.kind != DeviceKind.DESKTOP -> "`${shown(call)}` can use another device. Name the leased one $how"
-        call.tool == "flutter" -> "`${shown(call)}` can use another device. Name the computer, for example with `-d macos`."
-        else -> "`${shown(call)}` can use a phone or a simulator, and this lease covers none."
+        mine.kind != DeviceKind.DESKTOP -> "`${shown(call)}` can use another device. Name the leased one $how$inBrowser"
+        call.tool == "maestro" -> "`${shown(call)}` can use a phone or a simulator, and this lease covers none.$inBrowser"
+        else -> "`${shown(call)}` can use another device. Name the computer, for example with `-d macos`."
     }
 }
 

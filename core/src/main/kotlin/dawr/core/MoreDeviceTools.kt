@@ -18,9 +18,7 @@ internal val moreDeviceTools = mapOf(
     "objection" to DeviceTool(null) { args ->
         "--help" !in args && firstWord(args, objectionOptions) !in setOf(null, "patchapk", "patchipa", "signapk", "version")
     },
-    "patrol" to DeviceTool(null) { args ->
-        asks(args) { firstWord(args, setOf("-d", "--device")) in setOf("test", "develop", "drive") && optionValue(args, setOf("-d", "--device")) != "chrome" }
-    },
+    "patrol" to DeviceTool(null, ::patrolUsesDevice),
     "detox" to DeviceTool(null) { args -> asks(args) { firstWord(args) in setOf("test", "recorder") } },
     "eas" to DeviceTool(null) { args -> asks(args) { firstWord(args) == "build:run" } },
     "cap" to capacitor,
