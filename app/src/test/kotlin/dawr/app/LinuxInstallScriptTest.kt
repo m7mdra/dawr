@@ -70,17 +70,20 @@ class LinuxInstallScriptTest {
         files.resolve("SHA256SUMS").writeText("$sum  ${deb.name}\n")
     }
 
-    private fun install(vararg args: String, cpu: String = "amd64", installs: Boolean = true): Pair<Int, String> {
+    /** [password] is what happens while `sudo` asks for it the first time. */
+    private fun install(vararg args: String, cpu: String = "amd64", installs: Boolean = true, user: Int = 1000, password: String = ":", env: Map<String, String> = emptyMap()): Pair<Int, String> {
         val tools = temp.resolve("tools")
+        val asked = temp.resolve("asked").apply { deleteIfExists() }
         script(tools.resolve("dpkg"), "echo $cpu")
-        script(tools.resolve("sudo"), "\"\$@\"")
+        script(tools.resolve("id"), "echo $user")
+        script(tools.resolve("sudo"), "[ -e '$asked' ] || { touch '$asked'; $password; } || exit 1; \"\$@\"")
         script(tools.resolve("apt-get"), "echo \"\$*\" >> '$calls'; for file; do :; done; ${if (installs) "dpkg-deb -x \"\$file\" '$root'" else "exit 100"}")
         val whole = Path("../scripts/install.sh").readText()
         val here = temp.resolve("install.sh").apply { writeText(whole.replace("app=/opt/dawr ", "app='$app' ")) }
         assertContains(here.readText(), "app='$app' ")
         val work = temp.resolve("work").createDirectories()
         val process = ProcessBuilder(listOf("sh", "$here") + args).redirectErrorStream(true)
-            .apply { environment() += mapOf("PATH" to "$tools:/usr/bin:/bin", "TMPDIR" to "$work") }.start()
+            .apply { environment() += mapOf("PATH" to "$tools:/usr/bin:/bin", "TMPDIR" to "$work") + env }.start()
         val output = process.inputReader().readText()
         assertTrue(process.waitFor(30, TimeUnit.SECONDS))
         assertEquals(emptyList(), work.listDirectoryEntries())
@@ -144,6 +147,28 @@ class LinuxInstallScriptTest {
 
         assertFalse(calls.exists())
         assertEquals("old", installed())
+    }
+
+    @Test
+    fun `a device that is claimed while sudo asks for the password counts`() {
+        app(app, "old")
+        app(temp.resolve("later"), "old", leases = "{}")
+        release("2.0.0")
+        val (code, output) = install("--from", "$files", password = "cp -R '$temp/later/.' '$app'")
+        assertEquals(1, code)
+        assertContains(output, "error: a device is in use")
+        assertContains(install("--from", "$files", password = "false").second, "error: the package needs the rights of an administrator.")
+        assertFalse(calls.exists())
+        assertEquals("old", installed())
+    }
+
+    @Test
+    fun `with sudo the script would look at the devices of root`() {
+        release("2.0.0")
+        assertContains(install("--from", "$files", user = 0, env = mapOf("SUDO_USER" to "somebody")).second, "error: run this without sudo.")
+        assertFalse(calls.exists())
+        assertEquals(0, install("--from", "$files", user = 0, password = "false").first)
+        assertEquals("2.0.0", installed())
     }
 
     @Test

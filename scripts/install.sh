@@ -154,6 +154,11 @@ install_on_linux() {
   [ -z "$to" ] || die "--to is for Macs. The package puts Dawr into /opt/dawr."
   command -v apt-get > /dev/null && command -v dpkg-deb > /dev/null || die "the package needs Debian or Ubuntu. On this system, build Dawr as its README says."
   [ "$(dpkg --print-architecture)" = amd64 ] || die "the package needs an x86-64 processor. On this one, build Dawr as its README says."
+  sudo=sudo
+  if [ "$(id -u)" = 0 ]; then
+    [ -z "${SUDO_USER:-}" ] || die "run this without sudo. It has to see your devices, and asks for your password itself."
+    sudo=""
+  fi
   app=/opt/dawr cli=lib/runtime/cli/bin/dawr program=bin/Dawr
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
@@ -163,9 +168,9 @@ install_on_linux() {
   dpkg-deb -x "$work/$file" "$work/unpacked" && [ -x "$work/unpacked/opt/dawr/$cli" ] || die "$file does not hold the app. Nothing has changed."
   starts "$work/unpacked/opt/dawr" || die "the new app does not start. Nothing has changed."
 
+  # Somebody can claim a device while this asks for the password, so it comes before the look at the devices.
+  $sudo true || die "the package needs the rights of an administrator. Nothing has changed."
   if [ -e "$app/$cli" ]; then make_room; fi
-  sudo=sudo
-  if [ "$(id -u)" = 0 ]; then sudo=""; fi
   # The user of apt has to read the file.
   chmod 755 "$work"
   $sudo apt-get install -y --reinstall --allow-downgrades "$work/$file" || failed=yes

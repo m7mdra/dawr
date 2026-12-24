@@ -68,7 +68,7 @@ The workflow "Release" on GitHub builds the files for macOS and Linux, installs 
 
 The install script is one of these files. People run it from the release and not from `main`, so a change to it reaches them only with a release.
 
-To build the files of your own system without GitHub, and to install them:
+To build the files of your own system without GitHub, and to install them on a system from the list above:
 
 ```sh
 ./gradlew :app:releaseFiles
