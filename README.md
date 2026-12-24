@@ -4,9 +4,23 @@ Dawr (دور, "turn") lets coding agents take turns on test devices, so two agen
 
 Agents can claim a device, wait for one in a queue, run commands on it and give it back. In the desktop app you see who has what, and you can step in.
 
+## Install
+
+```sh
+curl -fsSL https://github.com/m7mdra/dawr/releases/latest/download/install.sh | sh
+```
+
+This installs the app with the `dawr` command in it, and later updates it. It works on Macs with Apple silicon, and on Debian 12, Ubuntu 22.04 and newer ones with an x86-64 processor. Then open the app and choose "Install the dawr command" under Options.
+
+The [releases](https://github.com/m7mdra/dawr/releases) also have a disk image and a Debian package to install by hand. The app is not signed with a certificate, so macOS stops the one from the disk image at its first start. Allow it in System Settings, under Privacy & Security. The command above does not need that.
+
+The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use. On a Mac it leaves another app with the name `Dawr.app` alone, and puts the old app back when the new one does not work. On Linux it installs the package with `apt-get`, and asks for your password.
+
+Options go after `sh -s --`: `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
+
 ## Systems
 
-Dawr is made for macOS. The tests also pass on Linux, where only Android devices are available. Windows is not supported yet: Dawr cannot start and stop commands there, and nobody has tested it.
+Dawr is made for macOS. On Linux only Android devices are available. Windows is not supported.
 
 ## Build and test
 
@@ -50,19 +64,16 @@ The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this 
 
 ### Files of a release
 
+The workflow "Release" on GitHub builds the files for macOS and Linux, installs both once, and puts them into a draft of the release. It starts by hand only. Look at the draft, write its notes and publish it. Nobody sees or gets anything before that.
+
+The install script is one of these files. People run it from the release and not from `main`, so a change to it reaches them only with a release.
+
+To build the files of your own system without GitHub, and to install them on a system from the list above:
+
 ```sh
 ./gradlew :app:releaseFiles
+sh app/build/release/install.sh --from app/build/release
 ```
-
-This puts the app for Macs with Apple silicon, the install script and the checksums of both into `app/build/release`. It publishes nothing. When a release holds the three files, this installs Dawr, and later updates it:
-
-```sh
-curl -fsSL https://github.com/m7mdra/dawr/releases/latest/download/install.sh | sh
-```
-
-The script comes from the release and not from `main`, so a change to it reaches people only with a release. There is no release yet. `sh scripts/install.sh --from app/build/release` installs your own build in the same way.
-
-The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use or when `Dawr.app` is another app, and puts the old app back when the new one does not work. `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
 
 ## Commands
 
@@ -310,7 +321,7 @@ At its start and then once a day, the app asks GitHub for the newest release of 
 
 The app holds its own `dawr`. "Install the dawr command" under Options links it into `/usr/local/bin` or `/opt/homebrew/bin`, and on Linux into `/usr/local/bin` or `~/.local/bin`. When you may not write to any of them, the command that does it with `sudo` goes to your clipboard. Do it again after you have moved the app, and print the settings of the guard again with `dawr hook-config`.
 
-Move the app out of the disk image first. On Windows the app does not hold the command yet.
+Move the app out of the disk image first.
 
 ## Devices
 

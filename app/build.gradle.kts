@@ -1,6 +1,7 @@
 import org.gradle.internal.os.OperatingSystem
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -40,13 +41,17 @@ compose.desktop {
         javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile.path
         jvmArgs("--enable-native-access=ALL-UNNAMED")
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg)
+            targetFormats(TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "Dawr"
             packageVersion = project.version.toString()
+            description = "Lets coding agents take turns on test devices"
             modules("java.sql", "jdk.unsupported")
             macOS.bundleID = "io.github.m7mdra.dawr"
             macOS.iconFile.set(rootProject.file("art/Dawr.icns"))
             linux.iconFile.set(rootProject.file("art/Dawr.png"))
+            linux.packageName = "dawr"
+            linux.menuGroup = "Development"
+            linux.shortcut = true
             macOS.signing {
                 val certificate = providers.environmentVariable("DAWR_CERTIFICATE")
                 sign.set(certificate.map { true }.orElse(false))
@@ -119,23 +124,45 @@ fun unpackSqlite(jar: File, lib: File) {
     }
 }
 
-// What scripts/install.sh gets from a release.
+fun runTool(vararg command: String) = check(ProcessBuilder(*command).inheritIO().start().waitFor() == 0) { "${command.first()} failed" }
+
+// The scripts of jpackage only add the menu entry, with a tool that fails on a machine without a desktop. As a file it needs no script.
+tasks.withType<AbstractJPackageTask>().matching { it.targetFormat == TargetFormat.Deb }.configureEach {
+    doLast {
+        val deb = destinationDir.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
+        val files = temporaryDir.resolve("deb").apply { deleteRecursively() }
+        runTool("dpkg-deb", "-R", deb.path, files.path)
+        listOf("preinst", "postinst", "prerm", "postrm").forEach { files.resolve("DEBIAN/$it").delete() }
+        val menu = files.resolve("usr/share/applications/dawr.desktop").apply { parentFile.mkdirs() }
+        check(files.resolve("opt/dawr/lib/dawr-Dawr.desktop").renameTo(menu)) { "jpackage made no menu entry" }
+        runTool("dpkg-deb", "--root-owner-group", "--build", files.path, deb.path)
+        files.deleteRecursively()
+    }
+}
+
+// What scripts/install.sh gets from a release on this system: the app for macOS or the package for Linux.
 tasks.register("releaseFiles") {
-    dependsOn("createDistributable")
-    val app = layout.buildDirectory.dir("compose/binaries/main/app/Dawr.app")
+    check(!system.isWindows) { "Dawr has no release for Windows." }
+    dependsOn(if (system.isMacOsX) "createDistributable" else "packageDeb")
+    val built = layout.buildDirectory.dir(if (system.isMacOsX) "compose/binaries/main/app/Dawr.app" else "compose/binaries/main/deb")
     val folder = layout.buildDirectory.dir("release")
     val script = rootProject.file("scripts/install.sh")
-    inputs.dir(app)
+    inputs.dir(built)
     inputs.file(script)
     outputs.dir(folder)
     doLast {
-        check(system.isMacOsX && System.getProperty("os.arch") == "aarch64") { "The app of a release needs a Mac with Apple silicon." }
         val files = folder.get().asFile.apply { deleteRecursively(); mkdirs() }
-        val zip = files.resolve("Dawr-${project.version}-macos-arm64.zip")
-        // The Zip task of Gradle would lose the links in the app.
-        val made = ProcessBuilder("ditto", "-c", "-k", "--keepParent", app.get().asFile.path, zip.path).inheritIO().start().waitFor()
-        check(made == 0) { "ditto made no $zip" }
-        val sums = listOf(zip, script.copyTo(files.resolve(script.name))).map { file ->
+        val app = if (system.isMacOsX) {
+            check(System.getProperty("os.arch") == "aarch64") { "The app of a release needs a Mac with Apple silicon." }
+            files.resolve("Dawr-${project.version}-macos-arm64.zip").also { zip ->
+                // The Zip task of Gradle would lose the links in the app.
+                runTool("ditto", "-c", "-k", "--keepParent", built.get().asFile.path, zip.path)
+            }
+        } else {
+            val deb = built.get().asFile.listFiles().orEmpty().single { it.extension == "deb" }
+            deb.copyTo(files.resolve(deb.name))
+        }
+        val sums = listOf(app, script.copyTo(files.resolve(script.name))).map { file ->
             MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("", postfix = "  ${file.name}\n") { "%02x".format(it) }
         }
         files.resolve("SHA256SUMS").writeText(sums.joinToString(""))
