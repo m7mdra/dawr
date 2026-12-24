@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/m7mdra/dawr/main/scripts/install.sh | sh
 #
 # Options, after `sh -s --`:
-#   --version 0.2.0   this release and not the newest one
+#   --version 1.1.0   this release and not the newest one
 #   --from DIR        the files of a release from a folder and not from GitHub
 #   --to DIR          the folder for the app. Without it, /Applications, or ~/Applications when you may not write there
 set -eu
@@ -48,7 +48,12 @@ in_use() {
   case "$state" in *'"leases":[]'*'"queue":[]'*) return 1 ;; esac
 }
 
-window_of_app() { pgrep -f "^$app/Contents/MacOS/Dawr" || true; }
+is_dawr() { [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2> /dev/null)" = io.github.m7mdra.dawr ]; }
+
+# The process whose program is exactly the one in the app.
+window_of_app() {
+  ps -axwwo pid=,comm= | PROGRAM="$app/Contents/MacOS/Dawr" awk '{ pid = $1; sub(/^ *[0-9]+ /, "") } $0 == ENVIRON["PROGRAM"] { print pid }'
+}
 
 quit_app() {
   pid="$(window_of_app)"
@@ -62,13 +67,34 @@ quit_app() {
   die "Dawr does not quit. Quit it yourself and run this again. Nothing has changed."
 }
 
+# Two runs at once would mix up their apps. The lock of a run that was killed does not count.
+lock_folder() {
+  if ! mkdir "$lock" 2> /dev/null; then
+    [ -e "$lock/pid" ] || sleep 1 # The other run may be about to write it.
+    other="$(cat "$lock/pid" 2> /dev/null || true)"
+    if [ -n "$other" ] && kill -0 "$other" 2> /dev/null; then die "another installation runs in $to. If that is wrong, delete $lock. Nothing has changed."; fi
+    rm -rf "$lock"
+    mkdir "$lock" || die "you may not write to $to"
+  fi
+  trap 'rm -rf "$lock" "$work" "$new"' EXIT
+  trap 'exit 1' HUP INT TERM
+  echo $$ > "$lock/pid"
+}
+
+# What a run left that was killed. Without an installed app, its old one comes back.
+clear_up() {
+  for rest in "$to"/.Dawr-old-*.app; do
+    if [ ! -e "$rest" ]; then continue; fi
+    if [ -e "$app" ]; then rm -rf "$rest" 2> /dev/null || true; else mv "$rest" "$app"; fi
+  done
+  rm -rf "$new"
+}
+
 swap() {
   # Nothing may stop this between the two renames.
   trap '' HUP INT TERM
   if [ -e "$app" ]; then mv "$app" "$old"; fi
-  if mv "$new" "$app" && guard_works "$app"; then
-    rm -rf "$old"
-  else
+  if ! mv "$new" "$app" || ! guard_works "$app"; then
     if [ -e "$app" ]; then mv "$app" "$new"; fi
     if [ -e "$old" ]; then mv "$old" "$app"; fi
     failed=yes
@@ -95,15 +121,13 @@ main() {
     [ -w "$to" ] || [ -e "$to/Dawr.app" ] || to="$HOME/Applications"
   fi
   mkdir -p "$to"
-  to="$(cd "$to" && pwd)"
+  to="$(cd "$to" && pwd -P)"
   [ -w "$to" ] || die "you may not write to $to"
-  app="$to/Dawr.app" new="$to/.Dawr-new.app" old="$to/.Dawr-old.app"
-  # An earlier run was cut off.
-  if [ -e "$app" ]; then rm -rf "$old"; elif [ -e "$old" ]; then mv "$old" "$app"; fi
-
+  app="$to/Dawr.app" new="$to/.Dawr-new.app" old="$to/.Dawr-old-$$.app" lock="$to/.Dawr-install" work=""
+  lock_folder
+  clear_up
+  if [ -e "$app" ] && ! is_dawr "$app"; then die "$app is another app. Move it away, or choose another folder with --to. Nothing has changed."; fi
   work="$(mktemp -d)"
-  trap 'rm -rf "$work" "$new"' EXIT
-  trap 'exit 1' HUP INT TERM
 
   if [ -z "$version" ] && [ -n "$from" ]; then
     version="$(find "$from" -maxdepth 1 -name 'Dawr-*-macos-arm64.zip' | sed 's/.*Dawr-\(.*\)-macos-arm64\.zip/\1/' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
@@ -116,9 +140,8 @@ main() {
   fetch "$file"
   check_sum "$file"
 
-  rm -rf "$new"
   ditto -x -k "$work/$file" "$work/unpacked"
-  [ -x "$work/unpacked/Dawr.app/$cli" ] || die "$file does not hold the app. Nothing has changed."
+  [ -x "$work/unpacked/Dawr.app/$cli" ] && is_dawr "$work/unpacked/Dawr.app" || die "$file does not hold the app. Nothing has changed."
   # The app is not signed with a certificate, and macOS would not open it.
   xattr -dr com.apple.quarantine "$work/unpacked" 2> /dev/null || true
   ditto "$work/unpacked/Dawr.app" "$new"
@@ -137,6 +160,12 @@ main() {
   [ -z "$was_open" ] || open -g "$app"
   [ -z "$failed" ] || die "the new app does not work in $to. Nothing has changed."
 
+  if [ -e "$old" ]; then
+    # A command can still run in the old app for a moment.
+    sleep 1
+    rm -rf "$old" 2> /dev/null || say "The old app could not be deleted. It is $old."
+  fi
+
   say "Dawr $version is in $to."
   if [ -z "$settings" ]; then
     say "Open it, and choose \"Install the dawr command\" under Options. \`dawr hook-config\` then prints the settings that turn on the guard."
@@ -145,4 +174,5 @@ main() {
   fi
 }
 
-main "$@"
+# A download that was cut off does not get past the bracket.
+{ main "$@"; }

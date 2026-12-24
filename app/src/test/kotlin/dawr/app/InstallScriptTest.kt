@@ -29,11 +29,14 @@ class InstallScriptTest {
     @TempDir
     lateinit var temp: Path
 
-    private val apps get() = temp.resolve("my apps").createDirectories()
+    private val apps get() = temp.toRealPath().resolve("my apps (1) a+b [c \$d").createDirectories()
     private val app get() = apps.resolve("Dawr.app")
     private val files get() = temp.resolve("files").createDirectories()
     private val opened get() = temp.resolve("opened")
     private val running = mutableListOf<Process>()
+
+    /** What a run may leave next to the app. */
+    private var kept = emptySet<String>()
 
     @AfterEach
     fun stop() = running.forEach { it.destroyForcibly() }
@@ -44,8 +47,9 @@ class InstallScriptTest {
         path.toFile().setExecutable(true)
     }
 
-    private fun app(at: Path, name: String, leases: String = "", starts: Boolean = true, guard: Int = 0, settings: String = "same") {
+    private fun app(at: Path, name: String, leases: String = "", starts: Boolean = true, guard: Int = 0, settings: String = "same", id: String = "io.github.m7mdra.dawr") {
         at.resolve("Contents").createDirectories().resolve("name").writeText(name)
+        at.resolve("Contents/Info.plist").writeText("<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>$id</string></dict></plist>")
         script(
             at.resolve(CLI),
             """
@@ -58,9 +62,9 @@ class InstallScriptTest {
         )
     }
 
-    private fun release(version: String, starts: Boolean = true, guard: Int = 0, settings: String = "same") {
+    private fun release(version: String, starts: Boolean = true, guard: Int = 0, settings: String = "same", id: String = "io.github.m7mdra.dawr") {
         val folder = temp.resolve("build $version").createDirectories()
-        app(folder.resolve("Dawr.app"), version, starts = starts, guard = guard, settings = settings)
+        app(folder.resolve("Dawr.app"), version, starts = starts, guard = guard, settings = settings, id = id)
         val zip = files.resolve("Dawr-$version-macos-arm64.zip")
         assertEquals(0, ProcessBuilder("ditto", "-c", "-k", "--keepParent", "$folder/Dawr.app", "$zip").start().waitFor())
         val sum = MessageDigest.getInstance("SHA-256").digest(zip.readBytes()).joinToString("") { "%02x".format(it) }
@@ -88,9 +92,11 @@ class InstallScriptTest {
         val output = process.inputReader().readText()
         assertTrue(process.waitFor(30, TimeUnit.SECONDS))
         assertEquals(emptyList(), work.listDirectoryEntries())
-        assertTrue(apps.listDirectoryEntries().all { it.name == "Dawr.app" }, "$apps")
+        assertEquals(emptyList(), apps.listDirectoryEntries().map { it.name } - setOf("Dawr.app", "DawrXapp") - kept)
         return process.exitValue() to output
     }
+
+    private fun open(app: Path) = ProcessBuilder("bash", "-c", "exec -a \"\$0\" sleep 60", "$app/Contents/MacOS/Dawr").start().also(running::add)
 
     private fun installed() = app.resolve("Contents/name").takeIf { it.exists() }?.readText()
 
@@ -172,13 +178,15 @@ class InstallScriptTest {
     fun `an open app quits and opens again`() {
         app(app, "old")
         release("2.0.0", settings = "other")
-        val window = ProcessBuilder("bash", "-c", "exec -a \"\$0\" sleep 60", "$app/Contents/MacOS/Dawr").start().also(running::add)
+        val window = open(app)
+        val other = open(apps.resolve("DawrXapp"))
         Thread.sleep(300)
 
         val (code, output) = install("--from", "$files")
 
         assertEquals(0, code, output)
         assertTrue(window.waitFor(5, TimeUnit.SECONDS))
+        assertTrue(other.isAlive)
         assertEquals("-g $app\n", opened.readText())
         assertEquals("2.0.0", installed())
         assertContains(output, "The settings of the guard have changed.")
@@ -188,12 +196,83 @@ class InstallScriptTest {
     fun `a broken app and the rest of a run that was cut off are cleared up`() {
         release("2.0.0")
         app(app, "broken", starts = false)
-        app(apps.resolve(".Dawr-old.app"), "older")
+        app(apps.resolve(".Dawr-old-1.app"), "older")
         assertEquals(0, install("--from", "$files").first)
         assertEquals("2.0.0", installed())
 
-        app.toFile().renameTo(apps.resolve(".Dawr-old.app").toFile())
+        app.toFile().renameTo(apps.resolve(".Dawr-old-1.app").toFile())
         assertEquals(1, install("--from", "$files", "--version", "9.0.0").first)
         assertEquals("2.0.0", installed())
+    }
+
+    @Test
+    fun `another app with the name of Dawr stays, and is never installed`() {
+        app(app, "other", id = "org.example.other")
+        release("2.0.0")
+        assertContains(install("--from", "$files").second, "error: $app is another app.")
+        assertEquals("other", installed())
+
+        app(app, "old")
+        release("2.0.0", id = "org.example.other")
+        assertContains(install("--from", "$files").second, "does not hold the app")
+        assertEquals("old", installed())
+    }
+
+    @Test
+    fun `an old app that cannot be deleted does not stop this update or the next one`() {
+        app(app, "old")
+        app.resolve("Contents").toFile().setWritable(false)
+        release("2.0.0")
+        val window = open(app)
+        Thread.sleep(300)
+        kept = (1..99_999).map { ".Dawr-old-$it.app" }.toSet()
+
+        val (code, output) = install("--from", "$files")
+        assertEquals(0, code, output)
+        assertEquals("2.0.0", installed())
+        assertContains(output, "The old app could not be deleted. It is $apps/.Dawr-old-")
+        assertFalse(window.isAlive)
+        assertTrue(opened.exists())
+
+        release("3.0.0")
+        assertEquals(0, install("--from", "$files").first)
+        assertEquals("3.0.0", installed())
+
+        apps.listDirectoryEntries(".Dawr-old-*").single().resolve("Contents").toFile().setWritable(true)
+        kept = emptySet()
+        assertEquals(0, install("--from", "$files").first)
+    }
+
+    @Test
+    fun `two runs at once do not mix, and the lock of a dead one does not count`() {
+        app(app, "old")
+        release("2.0.0")
+        val lock = apps.resolve(".Dawr-install").createDirectories()
+        kept = setOf(".Dawr-install")
+        lock.resolve("pid").writeText("${ProcessHandle.current().pid()}\n")
+        assertContains(install("--from", "$files").second, "error: another installation runs")
+        assertEquals("old", installed())
+
+        kept = emptySet()
+        lock.resolve("pid").writeText("${ProcessBuilder("true").start().also { it.waitFor() }.pid()}\n")
+        assertEquals(0, install("--from", "$files").first)
+        assertEquals("2.0.0", installed())
+    }
+
+    @Test
+    fun `a download of the script that was cut off runs nothing`() {
+        val tools = temp.resolve("tools")
+        script(tools.resolve("uname"), "touch '$opened'; echo Linux")
+        val whole = Path("../scripts/install.sh").readText()
+        val lastLine = whole.trimEnd().substringAfterLast('\n').length + 1
+        fun runs(text: String): Boolean {
+            val process = ProcessBuilder("sh", "-s", "--", "--to", "$apps").redirectErrorStream(true).apply { environment()["PATH"] = "$tools:/usr/bin:/bin" }.start()
+            process.outputStream.use { it.write(text.toByteArray()) }
+            process.inputReader().readText()
+            process.waitFor()
+            return opened.exists()
+        }
+        (2..lastLine + 1).forEach { assertFalse(runs(whole.dropLast(it)), whole.dropLast(it).takeLast(20)) }
+        assertTrue(runs(whole))
     }
 }

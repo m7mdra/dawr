@@ -62,7 +62,7 @@ curl -fsSL https://raw.githubusercontent.com/m7mdra/dawr/main/scripts/install.sh
 
 There is no release yet. `sh scripts/install.sh --from app/build/release` installs your own build in the same way.
 
-The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use, and puts the old app back when the new one does not work. `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
+The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use or when `Dawr.app` is another app, and puts the old app back when the new one does not work. `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
 
 ## Commands
 
