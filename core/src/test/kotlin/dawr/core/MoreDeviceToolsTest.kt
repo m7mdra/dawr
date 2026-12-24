@@ -21,6 +21,20 @@ class MoreDeviceToolsTest {
         "android layout",
         "android emulator start Pixel_7",
         "android emulator stop Pixel_7",
+        "android input tap 'text=Submit'",
+        "android input text 'user@example.com' 'id=email_input' --submit",
+        "android input key back",
+        "android input swipe 'id=list' --dir=up",
+        "android input --device=X scroll 'id=list' --dir=down",
+        "android --sdk /sdk input --device X tap 'text=Submit'",
+        "android device hub",
+        "android device hub --device=Pixel_7",
+        "android profiler heapdump capture --process=com.a --output=a.hprof",
+        "android profiler systemtrace start --package=com.a",
+        "android profiler systemtrace stop",
+        "android profiler leakcanary dump",
+        "android profiler session terminate",
+        "android profiler session terminate --device=Pixel_7 --session=1",
         "avdmanager delete avd -n Pixel_7",
         "bundletool install-apks --apks=a.apks",
         "bundletool build-apks --connected-device --bundle=a.aab",
@@ -69,8 +83,18 @@ class MoreDeviceToolsTest {
         "fastboot --version",
         "android sdk list",
         "android emulator list",
+        "android emulator create medium_phone",
         "android run --help",
+        "android input --help",
+        "android input tap --help",
+        "android device hub -h",
+        "android profiler heapdump --help",
+        "android profiler session list --all",
+        "android profiler session status",
+        "android screen resolve --screenshot=ui.png --string='input tap #1'",
         "android docs search camera",
+        "android describe",
+        "android build",
         "avdmanager list avd",
         "avdmanager create avd -n X -k y",
         "bundletool build-apks --bundle=a.aab --output=a.apks",
@@ -234,4 +258,35 @@ class MoreDeviceToolsTest {
         "open -a simulator",
         "mobilecli device boot --device X",
     ) { command -> assertContains(assertNotNull(denial(command)), "`dawr boot LEASE`") }
+
+    @Test
+    fun `a command that starts something else is told to use exec`() = check(
+        "android profiler systemtrace start --package=com.a",
+        "android profiler leakcanary start --package=com.a",
+        "android input text start 'id=a'",
+    ) { command -> assertContains(assertNotNull(denial(command)), "`dawr exec LEASE -- ") }
+
+    @Test
+    fun `the guard tells the Android CLI to name the device in the way that exec accepts`() {
+        val hints = listOf(
+            Triple("android device hub", "with `--device=\"{device}\"`.", "android device hub --device=P"),
+            Triple("android input key back", "with `--device=\"{device}\"` right after `input`.", "android input --device=P key back"),
+            Triple("android emulator stop", "with `\"{device}\"` after `stop`.", "android emulator stop P"),
+        )
+        for ((command, hint, followed) in hints) {
+            assertContains(assertNotNull(denial(command)), "`dawr exec LEASE -- $command`. Name the device there $hint Do not work around this.")
+            assertNotNull(otherDeviceIn(command.split(' '), phone, listOf(phone)), command)
+            assertNull(otherDeviceIn(followed.split(' '), phone, listOf(phone)), followed)
+        }
+        listOf("android emulator start Pixel_7", "android emulator remove Pixel_7").forEach { assertEquals(false, "Name the device" in denial(it).orEmpty(), it) }
+    }
+
+    @Test
+    fun `the event log does not get the text that the Android CLI types`() = check(
+        "android input text hunter2 'id=password'",
+        "android input --device=X text 'my hunter2' 'id=a' --submit",
+        "android input text --submit 'my hunter2' 'id=a'",
+    ) { command -> assertEquals(false, "hunter2" in shown(ToolCall(emptyList(), words(command), words(command)))) }
+
+    private fun words(command: String) = shellCommands(command).single().words
 }

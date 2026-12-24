@@ -3,7 +3,7 @@ package dawr.core
 /** Other tools that can use a device. Most of them have many commands, so only a list, a build or a help text passes. */
 internal val moreDeviceTools = mapOf(
     "fastboot" to DeviceTool("android") { args -> asks(args) { firstWord(args, setOf("-s", "--slot", "-S")) !in setOf(null, "devices", "help") } },
-    "android" to DeviceTool("android") { args -> asks(args) { androidUsesDevice(plainWords(args, emptySet())) } },
+    "android" to DeviceTool("android") { args -> asks(args) { androidUsesDevice(androidWords(args)) } },
     "avdmanager" to DeviceTool("android") { args -> asks(args) { "delete" in args || "move" in args } },
     "bundletool" to DeviceTool("android", ::bundletoolUsesDevice),
     "java" to DeviceTool("android") { args -> after("-jar", args) { it.startsWith("bundletool") }?.let(::bundletoolUsesDevice) == true },
@@ -56,9 +56,28 @@ private fun after(option: String, args: List<String>, fits: (program: String) ->
     return args.drop(program + 1).takeIf { program > 0 && args.getOrNull(program)?.let { fits(toolName(it)) } == true }
 }
 
+internal fun androidWords(args: List<String>) = plainWords(args, setOf("--sdk", "--device"))
+
+/** How to name the device in a command of the Android CLI that can take any. Null when it takes none, or only a name of an AVD that has to be there. */
+internal fun howToNameInAndroid(args: List<String>): String? {
+    val words = androidWords(args)
+    return when {
+        moreDeviceTools["android"]?.usesDevice(args) != true -> null
+        words.first() == "emulator" -> "with `\"{device}\"` after `stop`.".takeIf { words[1] == "stop" }
+        // The option belongs to `input`, not to the command after it.
+        words.first() == "input" -> "with `--device=\"{device}\"` right after `input`."
+        else -> "with `--device=\"{device}\"`."
+    }
+}
+
 private fun androidUsesDevice(words: List<String>) = when (words.firstOrNull()) {
-    "install", "run", "layout", "screen" -> true
+    "install", "run", "layout" -> true
+    // This only reads a screenshot that is there already.
+    "screen" -> words.getOrNull(1) != "resolve"
     "emulator" -> words.getOrNull(1) in setOf("start", "stop", "remove")
+    "input" -> words.getOrNull(1) in setOf("tap", "text", "key", "swipe", "scroll")
+    "device" -> words.getOrNull(1) == "hub"
+    "profiler" -> words.getOrNull(1) in setOf("systemtrace", "leakcanary") || words.drop(1).take(2) in setOf(listOf("heapdump", "capture"), listOf("session", "terminate"))
     else -> false
 }
 
