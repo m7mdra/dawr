@@ -44,8 +44,8 @@ class AcceptanceTest {
                 environment()["DAWR_HOME"] = home.toString()
                 environment()["JAVA_HOME"] = System.getProperty("java.home")
                 environment()["PATH"] = "$tools${File.pathSeparator}${System.getenv("PATH")}"
-                // A killed `dawr` leaves the library of SQLite there.
-                environment()["JAVA_OPTS"] = "-Dorg.sqlite.tmpdir=$temp"
+                // A killed `dawr` leaves the library of SQLite and the output of its tools there.
+                environment()["JAVA_OPTS"] = "-Djava.io.tmpdir=$temp"
                 environment() += env
             }
             .redirectErrorStream(true)
