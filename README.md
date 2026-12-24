@@ -223,7 +223,7 @@ If a command is denied, you do not hold a lease. Claim one. Do not work around i
 
 Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
 
-- It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
+- It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It looks behind `npx`, `mise exec`, `bundle exec`, `uv run` and similar tools. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - It knows the tools of the Android SDK and Xcode, Gradle, Flutter, React Native, Expo, Capacitor, Ionic, Cordova, NativeScript, .NET, Cargo and Tauri. It also knows `maestro`, `patrol`, `detox`, `scrcpy`, `frida`, `objection`, `idb`, `ios-deploy`, go-ios, `pymobiledevice3`, `tidevice`, `mobilecli` and `agent-device`. Help texts, lists and plain builds pass.
 - For builds and tests it knows `tuist`, `bazel mobile-install`, `buck2 install`, `shorebird preview`, `marathon` and `xcodebuildmcp`. For debugging, `ndk-gdb` and the device scripts of Perfetto and simpleperf. For simulators, phones and Genymotion, `applesimutils`, `axe`, `cfgutil`, `iproxy`, `heimdall`, `gnirehtet`, `gmtool` and `gmsaas`.
