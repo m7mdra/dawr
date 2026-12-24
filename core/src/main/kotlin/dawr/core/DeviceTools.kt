@@ -30,11 +30,17 @@ private val deviceTools = mapOf(
 
 internal fun simctlWords(args: List<String>) = plainWords(args, setOf("--set", "--profiles"))
 
+private val flutterDeviceOptions = setOf("-d", "--device-id")
+
+/** Flutter takes the last one, also written as `-dSERIAL`. */
+internal fun flutterDevice(args: List<String>): String? =
+    optionValues(args.flatMap { if (it.startsWith("-d") && it != "-d") listOf("-d", it.drop(2)) else listOf(it) }, flutterDeviceOptions).lastOrNull()
+
 private fun flutterUsesDevice(args: List<String>): Boolean {
-    val device = optionValue(args, setOf("-d", "--device-id")) ?: args.firstOrNull { it.startsWith("-d") && it != "-d" }?.drop(2)
+    val device = flutterDevice(args)
     // A browser belongs to nobody.
-    if (args.any { it == "--help" || it == "-h" } || device in setOf("chrome", "edge", "web-server")) return false
-    return when (firstWord(args, setOf("-d", "--device-id"))) {
+    if (args.any { it == "--help" || it == "-h" } || device?.lowercase() in setOf("chrome", "edge", "web-server")) return false
+    return when (firstWord(args, flutterDeviceOptions)) {
         "run", "drive", "attach", "install", "logs", "screenshot" -> true
         "emulators" -> args.any { it.substringBefore('=') == "--launch" }
         "test" -> device != null || args.any { "integration_test" in it }
@@ -42,8 +48,28 @@ private fun flutterUsesDevice(args: List<String>): Boolean {
     }
 }
 
+/** Whether Flutter takes a phone or a simulator, and not the computer. */
+internal fun flutterTakesPhone(args: List<String>) =
+    flutterUsesDevice(args) && firstWord(args, flutterDeviceOptions) != "emulators" &&
+        flutterDevice(args)?.lowercase() !in setOf("macos", "linux", "windows", "mac-designed-for-ipad", "flutter-tester")
+
+private val maestroDeviceOptions = setOf("--device", "--udid")
+private val maestroOptions = maestroDeviceOptions + setOf("-p", "--platform", "--host", "--port", "--driver-host-port")
+
+/** One option can name several. */
+internal fun maestroDevices(args: List<String>) = optionValues(args, maestroDeviceOptions).flatMap { it.split(',') }.map(String::trim).filter(String::isNotEmpty)
+
+/** Whether Maestro takes a phone or a simulator, and not its own browser. */
+internal fun maestroTakesPhone(args: List<String>): Boolean {
+    val devices = maestroDevices(args)
+    val inBrowser = if (devices.isEmpty()) optionValues(args, setOf("-p", "--platform")).lastOrNull().equals("web", ignoreCase = true) else devices.all { it == "chromium" }
+    return !inBrowser && "--help" !in args && "-h" !in args && firstWord(args, maestroOptions) in setOf("test", "record", "hierarchy", "query", "studio")
+}
+
 /** The value of the first of these [options] that has one, also written as `--option=value`. */
-internal fun optionValue(args: List<String>, options: Set<String>): String? = args.withIndex().firstNotNullOfOrNull { (index, arg) ->
+internal fun optionValue(args: List<String>, options: Set<String>): String? = optionValues(args, options).firstOrNull()
+
+private fun optionValues(args: List<String>, options: Set<String>): List<String> = args.mapIndexedNotNull { index, arg ->
     if (arg in options) args.getOrNull(index + 1)?.takeUnless { it.startsWith("-") }
     else arg.substringAfter('=', "").takeIf { it.isNotEmpty() && arg.substringBefore('=') in options }
 }
@@ -107,6 +133,14 @@ private fun appScript(words: List<String>, options: List<String>): AppRun? {
         "start" -> serverStart(options, android = setOf("--android"), ios = setOf("--ios"))
         else -> null
     }
+}
+
+/** For a tool that takes any device when nothing names one. */
+internal fun howToNameDevice(call: ToolCall): String? = when (call.tool) {
+    "android" -> howToNameInAndroid(call.args)
+    "flutter" -> "with `-d \"{device}\"`.".takeIf { flutterTakesPhone(call.args) }
+    "maestro" -> "with `--device \"{device}\"` right after `maestro`.".takeIf { maestroTakesPhone(call.args) }
+    else -> null
 }
 
 internal fun howToName(call: ToolCall) =
