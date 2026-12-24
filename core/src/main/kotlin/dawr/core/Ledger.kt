@@ -8,6 +8,8 @@ import java.nio.file.Files
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /** The SQLite file that holds devices, leases, tickets and events. The [providers] clear a device before its lease ends. */
 class Ledger private constructor(
@@ -37,6 +39,9 @@ class Ledger private constructor(
     companion object {
         private const val BUSY_TIMEOUT_MS = 5_000
         private const val WAL_RETRY_MS = 5L
+
+        /** The driver logs stack traces, also for errors that the ledger reports itself. Java forgets the level of a logger that nothing holds. */
+        private val driverLog = Logger.getLogger("org.sqlite").apply { level = Level.OFF }
 
         fun open(home: DawrHome, providers: List<DeviceProvider> = emptyList()): Ledger {
             val connection = connect(home.create(), config(BUSY_TIMEOUT_MS))
