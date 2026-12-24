@@ -26,13 +26,14 @@ class OptionsMenuTest {
 
     private val copied = mutableListOf<String>()
     private val said = mutableListOf<String>()
+    private val updates by lazy { Updates("1.0", DawrHome(temp.resolve("home"))) }
 
     private class Login(private var enabled: Boolean = false, private val broken: Boolean = false) : LoginItem {
         override fun isEnabled() = enabled
         override fun setEnabled(enabled: Boolean) = if (broken) error("disk full") else this.enabled = enabled
     }
 
-    private fun choose(vararg texts: String, login: LoginItem? = Login(), link: CommandLink? = null, updates: Updates? = null) = runComposeUiTest {
+    private fun choose(vararg texts: String, login: LoginItem? = Login(), link: CommandLink? = null) = runComposeUiTest {
         setContent { DeskTheme { OptionsMenu(login, link, updates, copied::add, said::add) } }
         texts.forEach {
             onNodeWithText("Options").performClick()
@@ -76,17 +77,16 @@ class OptionsMenuTest {
 
     @Test
     fun `looking for updates goes off and on`() {
-        val updates = Updates("1.0", DawrHome(temp.resolve("home")))
-        choose("Do not look for updates", updates = updates)
+        choose("Do not look for updates")
         assertEquals(false, updates.isEnabled())
-        choose("Look for updates", "Do not look for updates", "Look for updates", updates = updates)
+        choose("Look for updates", "Do not look for updates", "Look for updates")
         assertEquals(true, updates.isEnabled())
     }
 
     @Test
-    fun `an app that is not installed offers none of them`() = runComposeUiTest {
-        setContent { DeskTheme { OptionsMenu(null, null, null, {}, {}) } }
+    fun `an app that is not installed offers neither`() = runComposeUiTest {
+        setContent { DeskTheme { OptionsMenu(null, null, updates, {}, {}) } }
         onNodeWithText("Options").performClick()
-        listOf("Open at login", "Install the dawr command", "Look for updates").map { "$it (installed app only)" }.forEach { onNodeWithText(it).assertIsNotEnabled() }
+        listOf("Open at login (installed app only)", "Install the dawr command (installed app only)").forEach { onNodeWithText(it).assertIsNotEnabled() }
     }
 }

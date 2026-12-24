@@ -77,9 +77,6 @@ class Updates(private val current: String, private val home: DawrHome, private v
     }
 }
 
-/** Null when the build did not set a version, as in a test. */
-fun updates(home: DawrHome): Updates? = System.getProperty("dawr.version")?.let { Updates(it, home) }
-
 fun Release.notice() = "Dawr $version is available"
 
 @Composable

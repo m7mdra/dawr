@@ -56,6 +56,7 @@ class BundledCliTest {
         val relative = temp.resolve("dawr").createSymbolicLinkPointingTo(Path("my tools/dawr"))
 
         listOf(command, absolute, relative).forEach { assertEquals(Triple(0, empty, ""), run(it, "status", "--json")) }
+        assertEquals(Triple(0, "dawr ${System.getProperty("dawr.version")}\n", ""), run(command, "--version"))
 
         val hook = """{"tool_name":"Bash","tool_input":{"command":"adb install app.apk"}}"""
         assertEquals(2, run(relative, "guard", input = hook).first)

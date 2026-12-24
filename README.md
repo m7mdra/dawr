@@ -46,7 +46,7 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 
 ### Version of a release
 
-The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this number, and the app compares it with the tag of the newest release. So change it before you build a release, and use it as the tag, such as `v1.1.0`. Other tags, drafts and pre-releases are ignored. The Mac app does not build with a version that starts with 0.
+The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this number, `dawr --version` prints it, and the app compares it with the tag of the newest release. So change it before you build a release, and use it as the tag, such as `v1.1.0`. Other tags, drafts and pre-releases are ignored. The Mac app does not build with a version that starts with 0.
 
 ## Commands
 
@@ -67,6 +67,7 @@ The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this 
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
 | `dawr hook-config` | Prints the Claude Code settings that install the guard |
 | `dawr guard` | Checks one command for that hook |
+| `dawr --version` | Prints the version |
 
 `--json` works on all except `exec`, `guard` and `hook-config`.
 

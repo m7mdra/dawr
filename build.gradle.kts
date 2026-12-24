@@ -25,6 +25,7 @@ subprojects {
             useJUnitPlatform()
             jvmArgs("--enable-native-access=ALL-UNNAMED")
             systemProperty("junit.jupiter.execution.timeout.default", "60 s")
+            systemProperty("dawr.version", project.version)
         }
     }
 }
