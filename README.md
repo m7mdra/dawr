@@ -46,7 +46,7 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 
 ### Version of a release
 
-The app compares its version, from `build.gradle.kts`, with the tag of the newest release. So set the version before you build a release, and use it as the tag, such as `v0.2.0`. Other tags, drafts and pre-releases are ignored.
+The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this number, and the app compares it with the tag of the newest release. So change it before you build a release, and use it as the tag, such as `v1.1.0`. Other tags, drafts and pre-releases are ignored. The Mac app does not build with a version that starts with 0.
 
 ## Commands
 
