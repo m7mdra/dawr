@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Dawr app on a Mac with Apple silicon, or updates it.
 #
-#   curl -fsSL https://raw.githubusercontent.com/m7mdra/dawr/main/scripts/install.sh | sh
+#   curl -fsSL https://github.com/m7mdra/dawr/releases/latest/download/install.sh | sh
 #
 # Options, after `sh -s --`:
 #   --version 1.1.0   this release and not the newest one

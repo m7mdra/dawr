@@ -124,18 +124,21 @@ tasks.register("releaseFiles") {
     dependsOn("createDistributable")
     val app = layout.buildDirectory.dir("compose/binaries/main/app/Dawr.app")
     val folder = layout.buildDirectory.dir("release")
-    val name = "Dawr-${project.version}-macos-arm64.zip"
+    val script = rootProject.file("scripts/install.sh")
     inputs.dir(app)
+    inputs.file(script)
     outputs.dir(folder)
     doLast {
         check(system.isMacOsX && System.getProperty("os.arch") == "aarch64") { "The app of a release needs a Mac with Apple silicon." }
         val files = folder.get().asFile.apply { deleteRecursively(); mkdirs() }
-        val zip = files.resolve(name)
+        val zip = files.resolve("Dawr-${project.version}-macos-arm64.zip")
         // The Zip task of Gradle would lose the links in the app.
         val made = ProcessBuilder("ditto", "-c", "-k", "--keepParent", app.get().asFile.path, zip.path).inheritIO().start().waitFor()
         check(made == 0) { "ditto made no $zip" }
-        val sum = MessageDigest.getInstance("SHA-256").digest(zip.readBytes()).joinToString("") { "%02x".format(it) }
-        files.resolve("SHA256SUMS").writeText("$sum  $name\n")
+        val sums = listOf(zip, script.copyTo(files.resolve(script.name))).map { file ->
+            MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("", postfix = "  ${file.name}\n") { "%02x".format(it) }
+        }
+        files.resolve("SHA256SUMS").writeText(sums.joinToString(""))
     }
 }
 
