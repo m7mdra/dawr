@@ -587,6 +587,20 @@ class GuardTest {
     }
 
     @Test
+    fun `a shell reads the same words from the advice`() {
+        fun advice(command: String) = assertNotNull(denial(command), command).substringAfter("then `dawr exec LEASE -- ").substringBeforeLast("`. ")
+
+        assertEquals("adb shell 'input text hello; ls'", advice("cd app && adb shell \"input text hello; ls\""))
+        assertEquals("maestro test 'my flow.yaml'", advice("maestro test \"my flow.yaml\"").substringBefore("`. "))
+        assertEquals("patrol --flutter-command 'fvm flutter' test", advice("patrol --flutter-command 'fvm flutter' test").substringBefore("`. "))
+        listOf(
+            "adb shell 'cd /sdcard; ls'", "adb shell \"it's; ls\"", "adb shell 'a>b'", "adb shell 'a<b'", "adb shell setprop debug.a ''", "adb shell input text '#1'", "adb shell 'a\nb'",
+            "adb shell 'a  b'", "adb shell a\\;b", "adb shell 'a|b'", "adb shell 'a&b'", "adb shell 'echo `ls`'", "adb shell 'echo $(ls)'", "adb shell 'a\\b'", "adb shell 'echo \"a b\"'",
+        ).forEach { command -> assertEquals(shellCommands(command).single().words, shellCommands(advice(command)).singleOrNull()?.words, command) }
+        listOf("adb install build/*.apk", "adb -s \$SERIAL shell ls", "adb push ~/a.txt /sdcard/", "adb shell input text a#1").forEach { assertEquals(it, advice(it)) }
+    }
+
+    @Test
     fun `the message says what to run`() {
         assertEquals(
             "No lease for `adb install app.apk`. Run `dawr claim --platform android --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `dawr exec LEASE -- adb install app.apk`. " +
