@@ -54,13 +54,13 @@ The version of Dawr is in `build.gradle.kts` and nowhere else. macOS shows this 
 ./gradlew :app:releaseFiles
 ```
 
-This puts the app for Macs with Apple silicon and its checksum into `app/build/release`. It publishes nothing. When a release holds both files, this installs Dawr, and later updates it:
+This puts the app for Macs with Apple silicon, the install script and the checksums of both into `app/build/release`. It publishes nothing. When a release holds the three files, this installs Dawr, and later updates it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/m7mdra/dawr/main/scripts/install.sh | sh
+curl -fsSL https://github.com/m7mdra/dawr/releases/latest/download/install.sh | sh
 ```
 
-There is no release yet. `sh scripts/install.sh --from app/build/release` installs your own build in the same way.
+The script comes from the release and not from `main`, so a change to it reaches people only with a release. There is no release yet. `sh scripts/install.sh --from app/build/release` installs your own build in the same way.
 
 The script checks the download, and tries the new app before it touches the installed one. It changes nothing while a device is in use or when `Dawr.app` is another app, and puts the old app back when the new one does not work. `--version 1.1.0` takes that release, and `--to DIR` another folder than `/Applications`.
 
