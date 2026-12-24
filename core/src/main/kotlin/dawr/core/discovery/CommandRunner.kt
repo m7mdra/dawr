@@ -25,11 +25,12 @@ fun interface CommandRunner {
     fun run(command: List<String>): String
 }
 
-/** The tools that run now. They stop when this process is asked to stop. */
+/** The tools that run now and their temp files. Both go when this process is asked to stop. */
 class RunningTools {
     private val lock = ReentrantLock()
     private val noneStarts = lock.newCondition()
     private val running = mutableSetOf<ProcessRef>()
+    private val files = mutableSetOf<Path>()
     private var starting = 0
     private var stopping = false
 
@@ -49,12 +50,23 @@ class RunningTools {
 
     fun ended(tool: ProcessRef) = unlessStopping { running -= tool }
 
+    fun <T> withTempFile(block: (Path) -> T): T {
+        val file = unlessStopping { createTempFile("dawr").also(files::add) }
+        try {
+            return block(file)
+        } finally {
+            delete(file)
+            lock.withLock { files.remove(file) }
+        }
+    }
+
     /** Gives tools that are just starting a second, so that they end as well. */
     fun stop() {
         lock.withLock { stopping = true; running.toList() }.mapAtOnce(::kill)
         lock.withLock {
             var left = TimeUnit.SECONDS.toNanos(1)
             while (starting > 0 && left > 0) left = noneStarts.awaitNanos(left)
+            files.forEach(::delete)
         }
     }
 
@@ -71,12 +83,17 @@ class RunningTools {
 
 private fun kill(tool: ProcessRef) = toolControl().stop(tool, Duration.ZERO)
 
+/** Windows cannot delete a file that a leftover server still holds. */
+private fun delete(file: Path) {
+    runCatching { file.deleteIfExists() }
+}
+
 class SystemCommandRunner(
     private val timeout: Duration = Duration.ofSeconds(20),
     private val tools: RunningTools = RunningTools.ofThisProcess,
 ) : CommandRunner {
-    override fun run(command: List<String>): String = withTempFile { output ->
-        withTempFile { errors ->
+    override fun run(command: List<String>): String = tools.withTempFile { output ->
+        tools.withTempFile { errors ->
             val control = toolControl()
             // Files, not pipes: a server that the tool leaves behind, such as adb's, keeps its pipes open.
             val tool = tools.start { control.start(command, OutputFiles(output, errors)) }
@@ -112,14 +129,4 @@ internal fun startDetached(command: List<String>, log: Path): Long {
     val script = "log=$1; shift; exec \"$@\" > \"\$log\" 2>&1 < /dev/null"
     val nowhere = Path("/dev/null")
     return toolControl().start(listOf("/bin/sh", "-c", script, "sh", "$log") + command, System.getenv(), OutputFiles(nowhere, nowhere)).pid
-}
-
-internal fun <T> withTempFile(block: (Path) -> T): T {
-    val file = createTempFile("dawr")
-    try {
-        return block(file)
-    } finally {
-        // Windows cannot delete a file that a leftover server still holds.
-        runCatching { file.deleteIfExists() }
-    }
 }

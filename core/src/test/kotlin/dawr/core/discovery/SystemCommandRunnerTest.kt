@@ -10,6 +10,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.io.path.Path
@@ -92,6 +94,23 @@ class SystemCommandRunnerTest {
         assertFalse(runs(marker))
         assertTrue((callers + late).all { it.isAlive })
         (callers + late).forEach { it.interrupt() }
+    }
+
+    @Test
+    fun `a stop deletes the temp files, and nobody gets a new one`() {
+        val tools = RunningTools()
+        val files = LinkedBlockingQueue<Path>()
+        fun caller() = thread(isDaemon = true) { runCatching { tools.withTempFile { files.add(it); Thread.sleep(60_000) } } }
+        val first = caller()
+        val file = files.take()
+        assertTrue(file.exists())
+
+        tools.stop()
+        val late = caller()
+
+        assertFalse(file.exists())
+        assertNull(files.poll(300, TimeUnit.MILLISECONDS))
+        listOf(first, late).forEach { it.interrupt() }
     }
 
     @Test
