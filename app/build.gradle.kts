@@ -2,6 +2,7 @@ import org.gradle.internal.os.OperatingSystem
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -118,8 +119,29 @@ fun unpackSqlite(jar: File, lib: File) {
     }
 }
 
+// What scripts/install.sh gets from a release.
+tasks.register("releaseFiles") {
+    dependsOn("createDistributable")
+    val app = layout.buildDirectory.dir("compose/binaries/main/app/Dawr.app")
+    val folder = layout.buildDirectory.dir("release")
+    val name = "Dawr-${project.version}-macos-arm64.zip"
+    inputs.dir(app)
+    outputs.dir(folder)
+    doLast {
+        check(system.isMacOsX && System.getProperty("os.arch") == "aarch64") { "The app of a release needs a Mac with Apple silicon." }
+        val files = folder.get().asFile.apply { deleteRecursively(); mkdirs() }
+        val zip = files.resolve(name)
+        // The Zip task of Gradle would lose the links in the app.
+        val made = ProcessBuilder("ditto", "-c", "-k", "--keepParent", app.get().asFile.path, zip.path).inheritIO().start().waitFor()
+        check(made == 0) { "ditto made no $zip" }
+        val sum = MessageDigest.getInstance("SHA-256").digest(zip.readBytes()).joinToString("") { "%02x".format(it) }
+        files.resolve("SHA256SUMS").writeText("$sum  $name\n")
+    }
+}
+
 // The tests start the command of the packaged app.
 tasks.test {
+    inputs.file(rootProject.file("scripts/install.sh"))
     val runtime = tasks.withType<AbstractJLinkTask>()
     dependsOn(runtime)
     inputs.files(runtime)
