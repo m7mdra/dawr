@@ -15,6 +15,7 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.io.path.relativeTo
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -184,6 +185,8 @@ class InstallScriptTest {
         release("2.0.0", settings = "other")
         val window = open(app)
         val other = open(apps.resolve("DawrXapp"))
+        // The script runs in this folder, and the relative path fits the installed app from here.
+        val elsewhere = open(apps.relativeTo(Path("").toAbsolutePath()).resolve("Dawr.app"))
         Thread.sleep(300)
 
         val (code, output) = install("--from", "$files")
@@ -191,6 +194,7 @@ class InstallScriptTest {
         assertEquals(0, code, output)
         assertTrue(window.waitFor(5, TimeUnit.SECONDS))
         assertTrue(other.isAlive)
+        assertTrue(elsewhere.isAlive)
         assertEquals("-g $app\n", opened.readText())
         assertEquals("2.0.0", installed())
         assertContains(output, "The settings of the guard have changed.")

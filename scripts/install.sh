@@ -50,10 +50,11 @@ in_use() {
 
 is_dawr() { [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2> /dev/null)" = io.github.m7mdra.dawr ]; }
 
-# The process of this very app. The text of its path can differ, so the files are compared. Without UTF-8, `ps` changes some letters.
+# The process of this very app. The text of its path can differ, so the files are compared, and only a full path counts.
+# Without UTF-8, `ps` changes some letters.
 window_of_app() {
   LC_ALL=en_US.UTF-8 ps -axwwo pid=,comm= | while read -r pid program; do
-    case "$program" in */Contents/MacOS/Dawr) if [ "$program" -ef "$app/Contents/MacOS/Dawr" ]; then echo "$pid"; fi ;; esac
+    case "$program" in /*/Contents/MacOS/Dawr) if [ "$program" -ef "$app/Contents/MacOS/Dawr" ]; then echo "$pid"; fi ;; esac
   done
 }
 
