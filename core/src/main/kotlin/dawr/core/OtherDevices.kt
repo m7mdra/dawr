@@ -13,6 +13,8 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
     cutsOffEveryone(call)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     if (call.tool == "android") return androidChoice(call, mine, known)
+    if (call.tool == "applesimutils") return filterChoice(call, mine)
+    if (call.tool == "marathon") return everyDevice(call, mine, known)
     val run = appRun(call) ?: return null
     val device = optionValue(appOptions(call), appDeviceOptions)
     return when {
@@ -31,6 +33,20 @@ private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device
         known.any { it.kind == DeviceKind.IOS_SIM && it.name == target && it.id != mine.id } -> "`$target` is another simulator. Name the leased one with \"{device}\"."
         else -> null
     }
+}
+
+/** Without a filter it takes every simulator. */
+private fun filterChoice(call: ToolCall, mine: Device): String? {
+    val id = optionValue(call.args, setOf("--byId", "--byID", "--byUDID"))
+    if (deviceTool("applesimutils")?.usesDevice(call.args) != true || id.equals(mine.nativeId, ignoreCase = true) || id?.startsWith("$") == true) return null
+    return "`${shown(call)}` can use another simulator. Name the leased one with `--byId \"{device}\"`."
+}
+
+/** Marathon has no option for the device. */
+private fun everyDevice(call: ToolCall, mine: Device, known: List<Device>): String? {
+    if (deviceTool("marathon")?.usesDevice(call.args) != true || mine.kind.platform != "android") return null
+    val other = known.firstOrNull { it.id != mine.id && it.kind.platform == "android" && it.state == DeviceState.ONLINE } ?: return null
+    return "`${shown(call)}` uses every connected device, also ${other.id}, which this lease does not cover. Run the tests with another tool."
 }
 
 /**

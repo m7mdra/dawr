@@ -7,6 +7,8 @@ internal fun cutsOffEveryone(call: ToolCall): String? {
         "killall" -> killallReaches(call.args)
         "pkill" -> pkillReaches(call.args)
         "taskkill" -> call.args.any { isShared(it.removeSuffix(".exe")) }
+        "gmsaas" -> plainWords(call.args, setOf("--format")).take(2) == listOf("adb", "stop")
+        "gmtool" -> plainWords(call.args, setOf("-t", "--timeout", "--format")).take(2) == listOf("admin", "stopall")
         "launchctl" -> firstWord(call.args) in setOf("remove", "stop", "kill", "bootout", "kickstart", "unload") && call.args.any { "CoreSimulator" in it || "usbmuxd" in it }
         "osascript" -> call.args.any { ("\"Simulator\"" in it || "com.apple.iphonesimulator" in it) && Regex("\\bquit\\b").containsMatchIn(it) }
         else -> false
