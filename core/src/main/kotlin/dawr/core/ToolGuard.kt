@@ -3,28 +3,49 @@ package dawr.core
 import java.sql.Connection
 
 /**
- * Says why the [agent] may not use the devices that a [tool] of an MCP server names, or returns null. The [names] are the
- * ones that the tool uses. A call that passes is use of the lease. This ends no lease, because it runs before every call.
+ * The devices that a call of an MCP tool uses: the ones that it [names], or else any device of the [kinds]. That also goes
+ * for a name that Dawr does not know. With a [parameter], the tool has to name a device there that Dawr knows.
  */
-fun Ledger.toolDenial(agent: AgentRef?, tool: String, names: Set<String>, now: Long): String? {
+class DeviceUse(val names: Set<String> = emptySet(), val kinds: Set<DeviceKind> = emptySet(), val parameter: String? = null)
+
+/**
+ * Says why the [agent] may not call a [tool] of an MCP server, or returns null. A call that passes is use of the lease.
+ * This ends no lease, because it runs before every call.
+ */
+fun Ledger.toolDenial(agent: AgentRef?, tool: String, use: DeviceUse, now: Long): String? {
     val (held, known) = read { db -> heldBy(db, agent, now) to devices(db) }
     // A name that fits two devices does not say which one the tool would use.
-    val named = names.associateWith { name -> known.filter { it.answersTo(name) }.singleOrNull() }
+    val named = use.names.associateWith { name -> known.filter { it.answersTo(name) }.singleOrNull() }
     val mine = named.mapValues { (_, device) -> held.firstOrNull { it.deviceId == device?.id } }
-    val missing = mine.entries.firstOrNull { it.value == null }?.key
+    val missing = mine.entries.firstOrNull { (name, lease) -> lease == null && (use.kinds.isEmpty() || named[name] != null) }?.key
     if (missing != null) return noToolLease(tool, missing, named[missing])
+    val open = use.names.isEmpty() || mine.values.any { it == null }
+    val fitting = if (open) held.mapNotNull { lease -> known.firstOrNull { it.id == lease.deviceId && it.kind in use.kinds }?.let { lease to it } } else emptyList()
+    if (open && fitting.isEmpty()) return noToolLease(tool, use)
+    if (open && use.parameter != null) {
+        val value = fitting.singleOrNull()?.let { (_, device) -> ", which is ${device.nativeId}" }.orEmpty()
+        return "`$tool` can use another device. Name the leased one with ${use.parameter}$value."
+    }
+    val leased = (mine.values.filterNotNull() + fitting.map { (lease, _) -> lease }).distinctBy { it.id }
     // The agent has the lease, so a busy ledger is no reason to stop it.
-    runCatching { mine.values.filterNotNull().distinctBy { it.id }.forEach { noteUse(it, tool, now) } }
+    runCatching { leased.forEach { noteUse(it, tool, now) } }
     return null
+}
+
+/** For a tool that says nothing about its device, or for a ledger that does not exist yet. */
+fun noToolLease(tool: String, use: DeviceUse): String {
+    if (use.names.isNotEmpty() && use.kinds.isEmpty()) return noToolLease(tool, use.names.first(), null)
+    val platforms = use.kinds.map { it.platform }.distinct()
+    val platform = ((platforms - DeviceKind.DESKTOP.platform).singleOrNull() ?: platforms.singleOrNull())?.let { "--platform $it " }.orEmpty()
+    val kind = WantedKind.entries.firstOrNull { it.kinds.containsAll(use.kinds) }?.let { "--kind ${it.id} " }.orEmpty()
+    return "No lease for `$tool`. Run `dawr claim $platform$kind$HOW_TO_CLAIM $ALREADY_LEASED"
 }
 
 /** What the agent reads. Its first sentence goes into the event log. */
 fun noToolLease(tool: String, name: String, device: Device?): String {
-    val claim = "--owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `dawr renew LEASE`, which shows the guard that the lease is yours."
-    val end = "If you have its lease already, the second command is enough. Do not work around this."
-    if (device != null) return "No lease for `$tool` on ${device.id}. Run `dawr claim --device ${device.id} $claim $end"
+    if (device != null) return "No lease for `$tool` on ${device.id}. Run `dawr claim --device ${device.id} $HOW_TO_CLAIM $ALREADY_LEASED"
     val shown = shorten(hideSecrets(name.replace(Regex("\\s+"), " ")), SHOWN_CHARS)
-    return "No lease for `$tool` on $shown, a device that Dawr does not know. Run `dawr list` to find its id, then `dawr claim --device ID $claim Do not work around this."
+    return "No lease for `$tool` on $shown, a device that Dawr does not know. Run `dawr list` to find its id, then `dawr claim --device ID $HOW_TO_CLAIM Do not work around this."
 }
 
 private fun heldBy(db: Connection, agent: AgentRef?, now: Long): List<Lease> {
@@ -55,3 +76,5 @@ private fun Device.answersTo(name: String): Boolean {
 }
 
 private const val SHOWN_CHARS = 120
+private const val HOW_TO_CLAIM = "--owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `dawr renew LEASE`, which shows the guard that the lease is yours."
+private const val ALREADY_LEASED = "If you have its lease already, the second command is enough. Do not work around this."

@@ -5,6 +5,7 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
 import dawr.core.AgentRef
 import dawr.core.DawrHome
+import dawr.core.DeviceUse
 import dawr.core.ExitCode
 import dawr.core.HolderKey
 import dawr.core.Ledger
@@ -15,7 +16,6 @@ import dawr.core.status
 import dawr.core.takeRequests
 import dawr.core.toolDenial
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -46,11 +46,11 @@ internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> U
     }
     val command = toolInput["command"].text()
     val tool = hook["tool_name"].text().orEmpty()
-    val devices = if (tool.startsWith("mcp__") && !tool.endsWith("_remote_device")) devicesIn(toolInput).toSet() else emptySet()
-    if (command == null && devices.isEmpty()) return ExitCode.SUCCESS.code
+    val use = deviceUse(tool, toolInput)
+    if (command == null && use == null) return ExitCode.SUCCESS.code
     val agent = hook["session_id"].text()?.let { AgentRef(it, hook["agent_id"].text()) }
     // The guard also works when the ledger does not.
-    val denial = command?.let(::denial) ?: if (devices.isEmpty()) null else toolDenial(agent, tool.substringAfterLast("__"), devices, env)
+    val denial = command?.let(::denial) ?: use?.let { toolDenial(agent, tool.substringAfterLast("__"), it, env) }
     denial?.let { message ->
         err(message)
         runCatching { record(message, agent, hook["cwd"].text(), env) }
@@ -61,17 +61,10 @@ internal fun guard(input: InputStream, err: (String) -> Unit, out: (String) -> U
     return ExitCode.SUCCESS.code
 }
 
-/** Also in the steps of a batch. */
-private fun devicesIn(input: JsonElement): List<String> = when (input) {
-    is JsonObject -> listOfNotNull(input["device"].text()) + input.values.flatMap(::devicesIn)
-    is JsonArray -> input.flatMap(::devicesIn)
-    else -> emptyList()
-}
-
 /** Only the ledger knows who holds a device, so without it the tool stays blocked. */
-private fun toolDenial(agent: AgentRef?, tool: String, devices: Set<String>, env: Map<String, String>): String? = try {
+private fun toolDenial(agent: AgentRef?, tool: String, use: DeviceUse, env: Map<String, String>): String? = try {
     val ledger = Ledger.openExisting(DawrHome.resolve(env), LEDGER_PATIENCE_MS)
-    if (ledger == null) noToolLease(tool, devices.first(), null) else ledger.use { it.toolDenial(agent, tool, devices, Instant.now().epochSecond) }
+    if (ledger == null) noToolLease(tool, use) else ledger.use { it.toolDenial(agent, tool, use, Instant.now().epochSecond) }
 } catch (failure: Exception) {
     "Dawr cannot read its ledger, so it cannot check the lease for `$tool`. Run `dawr status` to see why."
 }
@@ -82,7 +75,7 @@ private fun record(message: String, agent: AgentRef?, folder: String?, env: Map<
     Ledger.openExisting(DawrHome.resolve(env), LEDGER_PATIENCE_MS)?.use { it.recordBlocked(agent, message.substringBefore(". ") + place, Instant.now().epochSecond) }
 }
 
-private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+internal fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun requestsFor(agent: AgentRef, command: String, env: Map<String, String>): String? {
     val home = DawrHome.resolve(env)
@@ -111,14 +104,14 @@ private fun unreadable(err: (String) -> Unit): Int {
 }
 
 /**
- * The settings that run `dawr guard` before every shell command and every tool of mobile-mcp. Without a shell the path needs no quotes. A guard that
- * cannot run blocks the command, because nobody would notice that it is gone.
+ * The settings that run `dawr guard` before every shell command and every tool in [DEVICE_TOOLS]. Without a shell the path needs no quotes.
+ * A guard that cannot run blocks the command, because nobody would notice that it is gone.
  */
 internal fun hookConfig(launcher: String): String {
     val settings = buildJsonObject {
         putJsonObject("hooks") {
             putJsonArray("PreToolUse") {
-                listOf("Bash|Monitor", "mcp__.*__mobile_.*").forEach { matcher ->
+                listOf("Bash|Monitor", DEVICE_TOOLS).forEach { matcher ->
                     addJsonObject {
                         put("matcher", matcher)
                         putJsonArray("hooks") {
