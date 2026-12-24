@@ -18,7 +18,7 @@ class DevicectlProvider(private val xcrun: Path?, private val runner: CommandRun
 
     override fun isAvailable() = runner.hasXcodeTool(xcrun, name)
 
-    override fun discover(): Discovery = withTempFile { file ->
+    override fun discover(): Discovery = RunningTools.ofThisProcess.withTempFile { file ->
         runner.run(listOf("$xcrun", "devicectl", "list", "devices", "--json-output", "$file"))
         readJson(file.readText()) { root ->
             Discovery(requireNotNull(root.at("result", "devices")).jsonArray.mapNotNull { device(it.jsonObject) })

@@ -10,6 +10,7 @@ import java.sql.DriverManager
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readLines
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -233,6 +234,7 @@ class AcceptanceTest {
 
         assertEquals(143 to "", claim.finish())
         assertEquals(emptyList(), pids.filter(::runs))
+        assertEquals(emptyList(), temp.listDirectoryEntries("dawr*.tmp"))
         assertContains(start("status").finish().second, "Leases\n  none")
     }
 
