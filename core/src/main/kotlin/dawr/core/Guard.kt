@@ -28,7 +28,10 @@ private fun denial(call: ToolCall): String? {
     return when {
         run?.canName == false -> cannotName(call, run)
         run != null -> noLease(call, run.platform, " Name the device there ${howToName(call)}")
-        else -> deviceTool(tool)?.takeIf { it.usesDevice(call.args) }?.let { noLease(call, it.platform) }
+        else -> deviceTool(tool)?.takeIf { it.usesDevice(call.args) }?.let {
+            val how = if (tool == "android") howToNameInAndroid(call.args) else null
+            noLease(call, it.platform, how?.let { " Name the device there $how" }.orEmpty())
+        }
     }
 }
 
@@ -51,7 +54,7 @@ internal fun shown(call: ToolCall): String {
 private fun startsDevice(call: ToolCall) = when (call.tool) {
     "emulator", "open" -> true
     "simctl", "mobilecli" -> "boot" in call.args
-    "android" -> "start" in call.args
+    "android" -> androidWords(call.args).take(2) == listOf("emulator", "start")
     "flutter" -> "emulators" in call.args
     else -> false
 }

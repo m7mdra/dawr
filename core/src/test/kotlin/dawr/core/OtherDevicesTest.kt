@@ -143,6 +143,76 @@ class OtherDevicesTest {
     }
 
     @Test
+    fun `the Android CLI may not name another AVD`() {
+        assertEquals("test is android:avd:test, which this lease does not cover.", check("android", "emulator", "stop", "test"))
+        listOf(
+            arrayOf("android", "emulator", "stop", "Old"),
+            arrayOf("android", "emulator", "start", "--cold", "test"),
+            arrayOf("android", "emulator", "remove", "--force", "test"),
+            arrayOf("android", "--sdk", "/sdk", "emulator", "stop", "test"),
+            arrayOf("android", "device", "hub", "--device=test"),
+            arrayOf("android", "device", "hub", "--device", "TEST"),
+            arrayOf("android", "profiler", "session", "terminate", "--device=test"),
+            arrayOf("sh", "-c", "cd app && android emulator stop test"),
+        ).forEach { assertNotNull(check(*it), it.joinToString(" ")) }
+
+        listOf(
+            arrayOf("android"),
+            arrayOf("android", "emulator"),
+            arrayOf("android", "emulator", "list"),
+            arrayOf("android", "emulator", "stop", "Pixel_7"),
+            arrayOf("android", "emulator", "stop", "emulator-5554"),
+            arrayOf("android", "emulator", "create", "test"),
+            arrayOf("android", "device", "hub", "--device=Pixel_7"),
+            arrayOf("android", "device", "hub", "--device=emulator-5554"),
+            arrayOf("android", "input", "--device=emulator-5554", "text", "test", "id=test"),
+            arrayOf("android", "docs", "search", "test"),
+        ).forEach { assertNull(check(*it), it.joinToString(" ")) }
+    }
+
+    @Test
+    fun `the Android CLI has to name the leased device`() {
+        val phone = known.first { it.kind == ANDROID_REAL }
+        val commands = listOf(
+            "run --apks=a.apk", "install a.apk", "layout", "screen capture", "device hub", "input tap id=a", "input text a id=a", "input key back",
+            "input swipe id=a", "input scroll id=a", "profiler heapdump capture", "profiler systemtrace prepare", "profiler systemtrace start",
+            "profiler systemtrace stop", "profiler leakcanary start", "profiler leakcanary dump", "profiler leakcanary events",
+            "profiler leakcanary stop", "profiler session terminate",
+        ).map { listOf("android") + it.split(' ') }
+        fun refusal(command: List<String>, device: Device) = otherDeviceIn(command, device, known)
+
+        for (command in commands) {
+            assertNotNull(refusal(command, mine), "$command")
+            assertNotNull(refusal(command, phone), "$command")
+            assertNotNull(refusal(command + "--device=UNKNOWN", mine), "$command")
+            assertNotNull(refusal(command + "--device=Pixel_7", phone), "$command")
+            listOf("--device=emulator-5554", "--device=Pixel_7", "--device=\$ANDROID_SERIAL").forEach { assertNull(refusal(command + it, mine), "$command $it") }
+            assertNull(refusal(command + "--device" + "PHONE0001", phone), "$command")
+        }
+        assertNotNull(check("android", "run", "a.apk", "--", "--device=emulator-5554"))
+
+        listOf(listOf(), listOf("UNKNOWN"), listOf("Pixel_7")).forEach { assertNotNull(refusal(listOf("android", "emulator", "stop") + it, phone), "$it") }
+        assertNotNull(check("android", "emulator", "stop"))
+        assertNull(check("android", "emulator", "stop", "\$ANDROID_SERIAL"))
+
+        listOf(
+            "screen resolve --screenshot=a.png --string=#1", "profiler session list", "profiler session status", "emulator list", "emulator create medium_phone",
+            "emulator start New", "emulator remove New", "run --help", "input tap -h", "sdk list", "docs search a", "device remote list",
+        ).forEach { assertNull(refusal(listOf("android") + it.split(' '), phone), it) }
+
+        assertEquals("`android layout` can use another device. Name the leased one with `--device=\"{device}\"`.", check("android", "layout"))
+        assertEquals("`android input key back` can use another device. Name the leased one with `--device=\"{device}\"` right after `input`.", check("android", "input", "key", "back"))
+        assertEquals("`android emulator stop` can use another device. Name the leased one with `\"{device}\"` after `stop`.", check("android", "emulator", "stop"))
+    }
+
+    @Test
+    fun `an AVD with the name of the leased phone is still another device`() {
+        val phone = Device("android:PHONE0003", ANDROID_REAL, "PHONE0003", "Pixel_7", null, ONLINE)
+
+        assertNotNull(otherDeviceIn(listOf("android", "emulator", "stop", "Pixel_7"), phone, known + phone))
+    }
+
+    @Test
     fun `everything else passes`() {
         listOf(
             arrayOf("adb", "install", "-d", "-t", "app.apk"),
