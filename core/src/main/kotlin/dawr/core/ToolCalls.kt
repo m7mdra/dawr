@@ -105,7 +105,11 @@ private fun startedBy(call: ToolCall, input: String?): List<Started> {
         "perl" -> listOfNotNull(startedByPerl(args))
         in launchers -> listOfNotNull(launched(tool, call))
         in wrappers -> wrapped(tool, args, input)
-        else -> if (isScript(tool)) listOfNotNull(startedByScript(call)) else emptyList()
+        else -> when {
+            isScript(tool) -> listOfNotNull(startedByScript(call))
+            tool.startsWith("python") -> listOfNotNull(startedByPython(call))
+            else -> emptyList()
+        }
     }
 }
 
@@ -115,6 +119,13 @@ private fun isScript(tool: String) = tool.endsWith(".sh")
 private fun startedByScript(call: ToolCall): Started? {
     val start = call.args.indexOfFirst { word -> toolName(word).let { isDeviceTool(it) || it in shells || it in launchers || it in wrappers } }
     return if (start < 0) null else Started(ShellCommand(call.args.drop(start)), call.shown.dropLast(call.args.size - start))
+}
+
+/** Such as `python3 app_profiler.py -p com.example.app`. */
+private fun startedByPython(call: ToolCall): Started? {
+    val script = plainIndices(call.args, setOf("-W", "-X")).firstOrNull() ?: return null
+    if (call.args.take(script).any { it == "-m" || it == "-c" } || !isDeviceTool(toolName(call.args[script]))) return null
+    return Started(ShellCommand(call.args.drop(script)), call.shown.dropLast(call.args.size - script))
 }
 
 private fun started(script: String) = shellCommands(script).map { Started(it) }

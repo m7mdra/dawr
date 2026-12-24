@@ -3,7 +3,10 @@ package dawr.core
 /** A tool that can use a device. [platform] is null when it has several. */
 internal class DeviceTool(val platform: String?, val usesDevice: (args: List<String>) -> Boolean)
 
-internal fun deviceTool(name: String) = deviceTools[name] ?: moreDeviceTools[name] ?: if (name.startsWith("idevice")) DeviceTool("ios", always) else null
+internal fun deviceTool(name: String) = deviceTools[name] ?: moreDeviceTools[name] ?: rareDeviceTools[name] ?: DeviceTool("ios", always).takeIf { usesIphone(name) }
+
+/** The tools of libimobiledevice. `idevice_id` only lists. */
+private fun usesIphone(tool: String) = tool.startsWith("idevice") && tool != "idevice_id"
 
 /** Whether a word somewhere in a command names such a tool. */
 internal fun isDeviceTool(name: String) = name !in ordinaryWords && deviceTool(name) != null

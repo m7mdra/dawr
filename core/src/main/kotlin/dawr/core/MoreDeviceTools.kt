@@ -6,7 +6,7 @@ internal val moreDeviceTools = mapOf(
     "android" to DeviceTool("android") { args -> asks(args) { androidUsesDevice(androidWords(args)) } },
     "avdmanager" to DeviceTool("android") { args -> asks(args) { "delete" in args || "move" in args } },
     "bundletool" to DeviceTool("android", ::bundletoolUsesDevice),
-    "java" to DeviceTool("android") { args -> after("-jar", args) { it.startsWith("bundletool") }?.let(::bundletoolUsesDevice) == true },
+    "java" to DeviceTool("android") { args -> after("-jar", args) { it.startsWith("bundletool") }?.let(::bundletoolUsesDevice) == true || after("-jar", args) { it.startsWith("gnirehtet") }?.let(::gnirehtetUsesDevice) == true },
     "xctrace" to DeviceTool("ios") { args -> asks(args) { firstWord(args) == "record" && optionValue(args, setOf("--device")) != null } },
     "ios" to goIos,
     "go-ios" to goIos,
@@ -45,10 +45,10 @@ internal val moreDeviceTools = mapOf(
 ) + setOf("frida", "frida-trace", "frida-ps", "frida-kill", "frida-ls", "frida-pull", "frida-push", "frida-rm", "frida-discover", "frida-join").associateWith { DeviceTool(null, ::fridaUsesDevice) }
 
 /** Tools with a name that is also an ordinary word. An argument such as `build.sh ios release` does not start one. */
-internal val ordinaryWords = setOf("android", "ios", "java", "python", "python3", "open", "cap", "ns", "eas", "cargo", "dotnet")
+internal val ordinaryWords = setOf("android", "ios", "java", "python", "python3", "open", "cap", "ns", "eas", "cargo", "dotnet", "marathon", "axe")
 
 /** Help and lists use no device. */
-private fun asks(args: List<String>, usesDevice: () -> Boolean) = args.none { it in setOf("--help", "-h", "--version", "--list") } && usesDevice()
+internal fun asks(args: List<String>, usesDevice: () -> Boolean) = args.none { it in setOf("--help", "-h", "--version", "--list") } && usesDevice()
 
 /** The arguments of the program that a runtime starts after [option], if its name fits. */
 private fun after(option: String, args: List<String>, fits: (program: String) -> Boolean): List<String>? {
