@@ -35,6 +35,7 @@ import java.awt.datatransfer.StringSelection
 import java.awt.desktop.AppReopenedListener
 import java.net.URI
 import java.time.Clock
+import kotlin.system.exitProcess
 
 private val onMac = System.getProperty("os.name").startsWith("Mac")
 
@@ -74,11 +75,11 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
         Tray(remember(waiting) { TrayIcon(waiting, template = onMac) }, tray, tooltip = "Dawr: ${state.board?.summary() ?: "no ledger"}", onAction = ::show) {
             Item("Show Dawr", onClick = ::show)
             if (release != null) Item(release.notice()) { openPage(release.page) }
-            Item("Quit", onClick = ::exitApplication)
+            Item("Quit", onClick = ::quit)
         }
     }
     RequestWindow(state.board) { perform(it) }
-    Window({ if (isTraySupported) open = false else exitApplication() }, window, visible = open, title = "Dawr") {
+    Window({ if (isTraySupported) open = false else quit() }, window, visible = open, title = "Dawr") {
         LaunchedEffect(Unit) { this@Window.window.minimumSize = Dimension(640, 560) }
         LaunchedEffect(shown) { if (shown > 0) this@Window.window.toFront() }
         val messages = remember { SnackbarHostState() }
@@ -94,6 +95,9 @@ private fun ApplicationScope.App(desk: Desk, loginItem: LoginItem?, commandLink:
         }
     }
 }
+
+/** Ends at once. `exitApplication` would wait for a tool or a request that hangs. */
+private fun quit(): Unit = exitProcess(0)
 
 /** On macOS a click on the icon in the Dock opens a closed window. */
 private fun onDockClick(show: () -> Unit) {
