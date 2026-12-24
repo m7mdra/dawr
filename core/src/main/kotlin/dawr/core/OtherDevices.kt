@@ -11,11 +11,12 @@ fun otherDeviceIn(command: List<String>, mine: Device, known: List<Device>): Str
 /** Tools that take any device when nothing names one. */
 private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): String? {
     cutsOffEveryone(call)?.let { return it }
+    if (call.tool == "cfgutil") return ecidChoice(call, mine)
+    otherPlatform(call, mine)?.let { return it }
     if (call.tool == "simctl") return simulatorChoice(call.args, mine, known)
     if (call.tool == "android") return androidChoice(call, mine, known)
     if (call.tool == "applesimutils") return filterChoice(call, mine)
     if (call.tool == "marathon") return everyDevice(call, mine, known)
-    if (call.tool == "cfgutil") return ecidChoice(call, mine)
     if (call.tool == "gmtool" && deviceTool("gmtool")?.usesDevice(call.args) == true && "--all" in call.args) {
         return "`${shown(call)}` uses every running device. Leave out `--all`, and name the leased one."
     }
@@ -27,6 +28,16 @@ private fun freeChoice(call: ToolCall, mine: Device, known: List<Device>): Strin
         else -> "`${shown(call)}` can use another device. Name the leased one ${howToName(call)}"
     }
 }
+
+/** Without a device of its platform, a tool such as adb takes one that somebody else can hold. */
+private fun otherPlatform(call: ToolCall, mine: Device): String? {
+    val platform = appRun(call)?.platform ?: call.tool?.let(::deviceTool)?.takeIf { it.usesDevice(call.args) }?.platform ?: return null
+    if (platform == mine.kind.platform || mine.kind == DeviceKind.DESKTOP && buildsForMac(call)) return null
+    return "`${shown(call)}` works on ${if (platform == "android") "Android" else "iOS"} devices, and this lease covers none."
+}
+
+private fun buildsForMac(call: ToolCall) =
+    call.tool == "xcodebuild" && call.args.zipWithNext().filter { (option, _) -> option == "-destination" }.all { (_, value) -> "platform=macOS" in value }
 
 private fun simulatorChoice(args: List<String>, mine: Device, known: List<Device>): String? {
     val (command, target) = simctlWords(args).let { it.firstOrNull() to it.getOrNull(1) }
