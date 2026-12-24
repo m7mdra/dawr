@@ -37,18 +37,17 @@ private fun denial(call: ToolCall): String? {
 private fun setsHome(word: String) = word.startsWith("DAWR_HOME=")
 
 private fun noLease(call: ToolCall, platform: String?, hint: String = ""): String {
-    val line = call.shown.joinToString(" ").replace(blanks, " ")
     val command = shown(call)
-    val then = if (startsDevice(call)) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(line, SHOWN_CHARS)}"
+    val then = if (startsDevice(call)) "dawr boot LEASE" else "dawr exec LEASE -- ${shorten(withQuotes(call), SHOWN_CHARS)}"
     val filter = platform?.let { " --platform $it" }.orEmpty()
     return "No lease for `$command`. Run `dawr claim$filter --owner \"YOUR NAME\" --purpose \"YOUR TASK\"`, then `$then`.$hint Do not work around this."
 }
 
 /** The event log keeps this. The quotes show where a secret ends, and a cut must not split one. */
-internal fun shown(call: ToolCall): String {
-    val words = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
-    return shorten(hideSecrets(words).replace(blanks, " "), SHOWN_CHARS)
-}
+internal fun shown(call: ToolCall) = shorten(hideSecrets(withQuotes(call)).replace(blanks, " "), SHOWN_CHARS)
+
+/** An agent can copy this. Without the quotes, a part of the command would run on the computer. */
+private fun withQuotes(call: ToolCall) = call.shown.joinToString(" ") { if (needsQuotes.containsMatchIn(it)) quoted(it) else it }
 
 private fun startsDevice(call: ToolCall) = when (call.tool) {
     "emulator", "open" -> true
@@ -58,7 +57,7 @@ private fun startsDevice(call: ToolCall) = when (call.tool) {
     else -> false
 }
 
-/** Not a variable, which means something else in quotes. */
-private val needsQuotes = Regex("""[\s"'`;|&()\\]""")
+/** Not a variable or a pattern such as `*.apk`, which mean something else in quotes. */
+private val needsQuotes = Regex("""^$|^#|[\s"'`;|&()<>\\]""")
 private val blanks = Regex("\\s+")
 private const val SHOWN_CHARS = 120
