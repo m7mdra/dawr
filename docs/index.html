@@ -153,7 +153,7 @@ idle timeout: 30m</pre>
       </div>
     </div>
     <ul class="facts">
-      <li><b>30 minutes</b>without activity end a lease. You can change that, and a lease never ends while its command runs.</li>
+      <li><b>30 minutes</b>without activity end a lease. You can change that. A running command counts as activity.</li>
       <li><b>5 seconds</b>is what a command gets to stop when its lease is taken away. Then Dawr kills it, with everything it started.</li>
       <li><b>30 days</b>of events stay in a log: claims, commands with their exit codes, requests and answers.</li>
     </ul>
@@ -200,7 +200,7 @@ idle timeout: 30m</pre>
         <p id="why">No lease for `adb install app.apk`. Run `dawr claim --platform android --owner "YOUR NAME" --purpose "YOUR TASK"`, then `dawr exec LEASE -- adb install app.apk`. Do not work around this.</p>
       </div>
     </div>
-    <p class="note wide">The guard reads the command, not the scripts that it starts, so run a script that uses a device with <code>dawr exec</code>. It also checks the tools of mobile-mcp. For other agents, there is <a href="#rule">a short rule</a> to paste.</p>
+    <p class="note wide">The guard reads the command, not the scripts that it starts, so run a script that uses a device with <code>dawr exec</code>. It also checks <a href="https://github.com/m7mdra/dawr#guard-for-claude-code">MCP servers that use devices</a>, such as mobile-mcp, XcodeBuildMCP and Maestro. For other agents, there is <a href="#rule">a short rule</a> to paste.</p>
   </div>
 </section>
 
@@ -251,6 +251,7 @@ cli/build/install/dawr/bin/dawr list</pre><button type="button" data-copy="c2">C
           <li>Dawr is made for macOS. On Linux the tests pass, with Android devices only. Windows is not supported yet.</li>
           <li>The app that you build is not signed, unless you sign it with your own certificate.</li>
           <li>Dawr does not see a command that runs without <code>dawr exec</code>.</li>
+          <li>Two computers do not see each other's leases. Connect a phone on Wi-Fi to one of them only.</li>
         </ul>
       </div>
       <div class="code tall"><pre id="c3" tabindex="0">## Devices

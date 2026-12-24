@@ -219,19 +219,38 @@ If a command is denied, you do not hold a lease. Claim one. Do not work around i
 
 ### Guard for Claude Code
 
-`dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tools of mobile-mcp without a lease, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entries to them.
+`dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tools of the MCP servers below without a lease, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entries to them.
 
 Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
 
 - It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
-- It also checks the tools of [mobile-mcp](https://github.com/mobile-next/mobile-mcp), and lets them use a device only when the agent that calls them has its lease. It learns that from the last command with the lease id, so run `dawr renew LEASE` once after the claim. Each call counts as use of the device, and the event log keeps which tools a lease has used, without what they typed. Phones that mobile-mcp rents in its cloud are not in Dawr, so the guard blocks them.
-- Tools of other MCP servers pass.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
 - It knows the tools of the Android SDK and Xcode, Gradle, Flutter, React Native, Expo, Capacitor, Ionic, Cordova, NativeScript, .NET, Cargo and Tauri. It also knows `maestro`, `patrol`, `detox`, `scrcpy`, `frida`, `objection`, `idb`, `ios-deploy`, go-ios, `pymobiledevice3`, `tidevice`, `mobilecli` and `agent-device`. Help texts, lists and plain builds pass.
 - Tools that often run without a device pass, such as `fastlane`, `appium` and `pytest`. Run them with `dawr exec` when they use one.
 - `adb kill-server`, and `killall` or `pkill` of adb, an emulator, a simulator or their services, stop the work of every agent. They are blocked with a lease as well.
 - `dawr hook-config` prints the path of the `dawr` that you run. `./gradlew clean` deletes the one in `cli/build`, so use the command of an installed app, or copy the `dawr` folder to a place that stays.
-- When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command and every tool of mobile-mcp until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
+- When the guard cannot run, for example because `dawr` was deleted, `"onFailure": "block"` makes Claude Code block every shell command and every tool of these MCP servers until you repair it or remove the hook. This needs Claude Code 2.1.295 or later. An older version runs the commands without a check.
+
+It also checks the tools of these MCP servers. All other MCP servers pass.
+
+| Server | What passes without a lease |
+| --- | --- |
+| [mobile-mcp](https://github.com/mobile-next/mobile-mcp) | Tools that name no device |
+| [MobileBuildMCP, formerly XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) | Lists, builds, and tools for Mac apps and Swift packages |
+| [Appium MCP](https://github.com/appium/appium-mcp) | The list of devices, `generate_locators`, and ending a session |
+| [Maestro MCP](https://docs.maestro.dev/get-started/maestro-mcp) | The list of devices, help, and runs in the Maestro cloud |
+| [ios-simulator-mcp](https://github.com/joshuayoes/ios-simulator-mcp) | `get_booted_sim_id` |
+| Xcode (`xcrun mcpbridge`) | Everything except `DeviceInteraction*`, `RunProject`, `RunAllTests`, `RunSomeTests` and `InvokeDebuggerCommand` |
+| [Dart and Flutter MCP](https://pub.dev/packages/dart_mcp_server) | Everything except `launch_app` on a phone, an emulator or a simulator |
+
+- The guard learns who has a lease from the last command with the lease id, so run `dawr renew LEASE` once after the claim. Each call counts as use of the device. The event log keeps which tools a lease has used, without what they typed.
+- A tool that names a device needs the lease of that device. A tool that could name its device has to do it, and the answer says where.
+- Some tools cannot name a device, because the server keeps it from an earlier call. They need a lease of a device of the right kind. The guard checks the call that sets the device, but not a default in a config file of the server.
+- Xcode does not say whether an app runs on this computer. To run one there, add the computer with `dawr add` and claim it.
+- `hot_reload` and `flutter_driver_command` of the Dart server name an app and no device, so they pass. Do not use them on an app that another agent runs.
+- The guard finds a server by its name in Claude Code, so keep the usual one, such as `XcodeBuildMCP`, `maestro` or `ios-simulator`.
+- Phones that a server rents in a cloud are not in Dawr, so the guard blocks them.
+- If you installed the hook before, replace its entry for MCP tools with the one that `dawr hook-config` prints now.
 
 ## The app
 
@@ -274,7 +293,7 @@ Move the app out of the disk image first. On Windows the app does not hold the c
 
 Dawr looks for the tools on `PATH`, then in the Android SDK. One search runs at a time on a machine, and commands that waited for it share the result. A source that is not installed is skipped. When one fails, `dawr list` prints a line on stderr and its devices keep their last state.
 
-Phones, emulators and simulators cannot be added by hand, so each one has a single entry. A phone goes by its hardware serial on cable and Wi-Fi alike. An online phone that does not report one is left out, with a warning.
+Phones, emulators and simulators cannot be added by hand, so each one has a single entry. A phone goes by its hardware serial on cable and Wi-Fi alike. Each computer has its own ledger, so connect a phone on Wi-Fi to one computer only. An online phone that does not report one is left out, with a warning.
 
 A device that is no longer found is `offline`. An AVD has no OS until it has run once.
 
