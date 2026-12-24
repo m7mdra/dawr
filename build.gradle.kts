@@ -9,7 +9,8 @@ plugins {
 
 subprojects {
     group = "dawr"
-    version = "0.1.0"
+    // macOS does not accept one that starts with 0.
+    version = "1.0.0"
 
     plugins.withId("org.jetbrains.kotlin.jvm") {
         extensions.configure<KotlinJvmProjectExtension> {

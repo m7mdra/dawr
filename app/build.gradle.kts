@@ -43,8 +43,6 @@ compose.desktop {
             packageName = "Dawr"
             packageVersion = project.version.toString()
             modules("java.sql", "jdk.unsupported")
-            // macOS rejects a version that starts with 0.
-            macOS.packageVersion = "1.0.0"
             macOS.bundleID = "io.github.m7mdra.dawr"
             macOS.iconFile.set(rootProject.file("art/Dawr.icns"))
             linux.iconFile.set(rootProject.file("art/Dawr.png"))
