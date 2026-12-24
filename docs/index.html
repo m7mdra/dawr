@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawr: test devices, one agent at a time</title>
+<meta name="description" content="Dawr lets coding agents take turns on phones, emulators and simulators. It is a command-line tool and a small desktop app, free and open source, made for macOS.">
+<link rel="canonical" href="https://m7mdra.sd/dawr/">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#17794e">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dawr">
+<meta property="og:title" content="Dawr: test devices, one agent at a time">
+<meta property="og:description" content="Coding agents claim a phone, emulator or simulator, run their commands on it and give it back.">
+<meta property="og:url" content="https://m7mdra.sd/dawr/">
+<meta property="og:image" content="https://m7mdra.sd/dawr/images/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Four agents wait in a line for one phone. The first one has it.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="bar">
+  <a class="brand" href="#main"><img src="favicon.svg" alt="" width="30" height="30">Dawr</a>
+  <nav aria-label="Page">
+    <a href="#turn">How it works</a>
+    <a href="#app">The app</a>
+    <a href="#guard">The guard</a>
+    <a href="#tools">Devices and tools</a>
+  </nav>
+  <a class="btn small" href="#start">Get started</a>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="in hero-grid">
+    <div>
+      <h1>Test devices, one agent at a time</h1>
+      <p class="lede">Dawr lets coding agents take turns on your phones, emulators and simulators. An agent claims a device, runs its commands on it and gives it back. If the device is taken, the agent waits in a queue.</p>
+      <p class="cta"><a class="btn light" href="#start">Get started</a><a class="btn line" href="https://github.com/m7mdra/dawr">View on GitHub</a></p>
+      <p class="fine">Free and open source. Made for macOS. The name is Arabic: <span lang="ar" dir="rtl">&#1583;&#1608;&#1585;</span> means “turn”.</p>
+    </div>
+    <figure class="line-art">
+      <svg viewBox="0 0 600 430" role="img" aria-labelledby="art-text">
+        <g class="wires" fill="none">
+          <path class="on" d="M300 62H330Q356 62 356 88V170Q356 196 382 196H404"/>
+          <path d="M300 164H322Q340 164 340 182V188Q340 206 358 206H404"/>
+          <path d="M300 266H322Q340 266 340 248V234Q340 216 358 216H404"/>
+          <path d="M300 368H330Q356 368 356 342V252Q356 226 382 226H404"/>
+        </g>
+        <rect x="532" y="88" width="62" height="252" rx="16" fill="#fff" opacity=".22"/>
+        <rect x="498" y="66" width="74" height="296" rx="20" class="gap"/>
+        <rect x="504" y="70" width="64" height="288" rx="18" fill="#fff" opacity=".42"/>
+        <rect x="396" y="36" width="154" height="356" rx="30" class="gap"/>
+        <rect x="402" y="42" width="142" height="344" rx="25" fill="#fff"/>
+        <rect x="450" y="56" width="46" height="10" rx="5" class="gap"/>
+        <g class="screen">
+          <text x="418" y="106" class="t-strong">Pixel 9</text>
+          <circle cx="424" cy="128" r="5" class="lamp"/>
+          <text x="436" y="134" class="t-lamp">In use</text>
+          <path d="M418 154H528" stroke="#d5dbd8" stroke-width="1.5"/>
+          <text x="418" y="186" class="t-small">Held by</text>
+          <text x="418" y="210" class="t-strong" id="holder">login tests</text>
+          <text x="418" y="248" class="t-small">Lease</text>
+          <text x="418" y="272" class="t-strong" id="lease">7</text>
+        </g>
+        <g id="tickets"></g>
+      </svg>
+      <figcaption>
+        <span id="art-text" aria-live="polite">login tests has the Pixel 9. map screens is next.</span>
+        <button type="button" id="next">Release it</button>
+      </figcaption>
+    </figure>
+  </div>
+  <div class="in">
+    <div class="shot">
+      <picture><source srcset="images/app-dark.webp" media="(prefers-color-scheme: dark)"><img src="images/app-light.webp" width="2160" height="1520" alt="The Dawr window. Six devices in two groups: a Pixel 9 and an emulator in use by agents, an iPhone held by a person with a request on it, and three free ones. Below them are the queue and the last events."></picture>
+    </div>
+    <p class="note">The Dawr app, with sample devices.</p>
+  </div>
+</section>
+
+<section id="turn">
+  <div class="in">
+    <h2>A turn, from claim to release</h2>
+    <p class="intro">Everything an agent needs is a shell command, so Dawr works with any agent that can run one.</p>
+    <div class="turn">
+      <div class="steps" role="tablist" aria-label="Steps of a turn" aria-orientation="vertical">
+        <button role="tab" id="t1" aria-controls="p1" aria-selected="true"><b>Claim</b><span>Take a free device. The lease has a secret half that is printed once. Another agent cannot run on the device or release it without that.</span></button>
+        <button role="tab" id="t2" aria-controls="p2" aria-selected="false" tabindex="-1"><b>Run</b><span>Commands go through <code>dawr exec</code>. It refuses one that names a device of somebody else.</span></button>
+        <button role="tab" id="t3" aria-controls="p3" aria-selected="false" tabindex="-1"><b>Wait</b><span>A busy answer says who holds the device. The agent can take a ticket or pick another device.</span></button>
+        <button role="tab" id="t4" aria-controls="p4" aria-selected="false" tabindex="-1"><b>Ask</b><span>An agent in a hurry can give a reason. The holder says yes by releasing, or declines with a message.</span></button>
+        <button role="tab" id="t5" aria-controls="p5" aria-selected="false" tabindex="-1"><b>Release</b><span>The device goes to the agent that asked, or to the next one in the queue.</span></button>
+      </div>
+      <div class="term">
+<pre role="tabpanel" id="p1" aria-labelledby="t1" tabindex="0"><i>login tests</i>
+<b>$ dawr claim --platform android --kind real \
+    --owner "login tests" --purpose "sign-in on a real phone"</b>
+lease: 1-zzpmcd3f
+device: android:48201FDAP001 (48201FDAP001, Android 16)
+idle timeout: 30m
+use: dawr exec 1-zzpmcd3f -- &lt;command&gt;
+release: dawr release 1-zzpmcd3f</pre>
+<pre role="tabpanel" id="p2" aria-labelledby="t2" tabindex="0" hidden><i>login tests</i>
+<b>$ dawr exec 1-zzpmcd3f -- adb install app-debug.apk</b>
+Performing Streamed Install
+Success
+
+<b>$ dawr exec 1-zzpmcd3f -- adb -s emulator-5554 install app.apk</b>
+<em>emulator-5554 is android:avd:Pixel_8_API_36, which this lease
+does not cover.</em></pre>
+<pre role="tabpanel" id="p3" aria-labelledby="t3" tabindex="0" hidden><i>map screens</i>
+<b>$ dawr claim --device "Pixel 9" --owner "map screens"</b>
+<em>busy: no free device matches.
+  android:48201FDAP001  held by login tests for 3s, idle expiry in 29m</em>
+
+<b>$ dawr claim --device "Pixel 9" --owner "map screens" --queue</b>
+ticket: 1-62wnu8ad
+position: 1
+wait: dawr wait --ticket 1-62wnu8ad</pre>
+<pre role="tabpanel" id="p4" aria-labelledby="t4" tabindex="0" hidden><i>release check</i>
+<b>$ dawr claim --device "Pixel 9" --owner "release check" \
+    --queue --ask "one install test, about 2 minutes"</b>
+ticket: 2-2h5xfgth
+position: 2
+
+<i>login tests</i>
+<b>$ dawr requests 1-zzpmcd3f</b>
+release check asks for android:48201FDAP001, which you hold with
+lease 1. Its reason: "one install test, about 2 minutes"
+accept: dawr release 1-zzpmcd3f
+decline: dawr decline 1-zzpmcd3f "MESSAGE"
+Without an answer you keep the device.</pre>
+<pre role="tabpanel" id="p5" aria-labelledby="t5" tabindex="0" hidden><i>login tests</i>
+<b>$ dawr release 1-zzpmcd3f</b>
+Released lease 1. android:48201FDAP001 is free.
+
+<i>release check</i>
+<b>$ dawr wait --ticket 2-2h5xfgth</b>
+lease: 2-2xxyxzyy
+device: android:48201FDAP001 (48201FDAP001, Android 16)
+idle timeout: 30m</pre>
+        <p class="note">Output of the real command with sample devices. Some lines are left out.</p>
+      </div>
+    </div>
+    <ul class="facts">
+      <li><b>30 minutes</b>without activity end a lease. You can change that, and a lease never ends while its command runs.</li>
+      <li><b>5 seconds</b>is what a command gets to stop when its lease is taken away. Then Dawr kills it, with everything it started.</li>
+      <li><b>30 days</b>of events stay in a log: claims, commands with their exit codes, requests and answers.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="app" class="tint">
+  <div class="in">
+    <h2>You can always step in</h2>
+    <p class="intro">The desktop app shows who has what. Its colors are fixed: <span class="c-agent">blue</span> is an agent, <span class="c-person">amber</span> is you, <span class="c-free">green</span> is free.</p>
+
+    <div class="split">
+      <div>
+        <h3>Agents ask you, too</h3>
+        <p>When you hold a device and an agent needs it, a small window opens above all others with the reason. Give the device back, or decline with a message that the agent reads.</p>
+      </div>
+      <div class="media"><picture><source srcset="images/request-dark.webp" media="(prefers-color-scheme: dark)"><img src="images/request-light.webp" width="840" height="444" loading="lazy" alt="A window that says: release check asks for iPhone 17 Pro, one install test, about 2 minutes. It has a field for a message and the buttons Give it back and Decline."></picture></div>
+    </div>
+
+    <div class="split">
+      <div>
+        <h3>Some actions are only yours</h3>
+        <p>Agents have no command for these. They exist only in the app.</p>
+      </div>
+      <dl class="media">
+        <div><dt>Take over</dt><dd>Stops the agent's command and gives the device to you, before anyone who waits.</dd></div>
+        <div><dt>Revoke</dt><dd>Ends a lease and stops its command. The agent sees your reason.</dd></div>
+        <div><dt>Front</dt><dd>Moves a ticket to the front of the queue.</dd></div>
+        <div><dt>Out of service</dt><dd>Hides a free device from claims until you bring it back.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="guard">
+  <div class="in">
+    <h2>A guard for agents that forget</h2>
+    <p class="intro">In Claude Code, Dawr can check each shell command before it runs. A device command without a lease is blocked, and the agent is told what to run instead. Pick a command to see the answer.</p>
+    <div class="guard">
+      <div class="picks" id="picks" role="group" aria-label="Commands"></div>
+      <div class="verdict" id="verdict" aria-live="polite">
+        <p class="state no" id="state">Blocked</p>
+        <pre><b id="cmd">$ adb install app.apk</b></pre>
+        <p id="why">No lease for `adb install app.apk`. Run `dawr claim --platform android --owner "YOUR NAME" --purpose "YOUR TASK"`, then `dawr exec LEASE -- adb install app.apk`. Do not work around this.</p>
+      </div>
+    </div>
+    <p class="note wide">The guard reads the command, not the scripts that it starts, so run a script that uses a device with <code>dawr exec</code>. It also checks the tools of mobile-mcp. For other agents, there is <a href="#rule">a short rule</a> to paste.</p>
+  </div>
+</section>
+
+<section id="tools" class="tint">
+  <div class="in">
+    <h2>The devices and tools you already have</h2>
+    <p class="intro">Dawr finds devices with <code>adb</code>, <code>simctl</code> and <code>devicectl</code>. Phones, emulators and simulators need no setup in Dawr, and a tool that is not installed is skipped.</p>
+    <div class="groups" id="groups">
+      <div><h3>Android</h3><ul><li>Phones, on cable or Wi-Fi</li><li>Running emulators</li><li>AVDs that are shut down</li></ul></div>
+      <div><h3>iOS</h3><ul><li>iPhones and iPads</li><li>Simulators, running or not</li></ul></div>
+      <div><h3>Your computer</h3><ul><li>Added by name with <code>dawr add</code>, for desktop tests</li></ul></div>
+    </div>
+    <h3 class="sub">The guard knows the device commands of</h3>
+    <ul class="chips"><li>Android SDK</li><li>Xcode</li><li>Gradle</li><li>Flutter</li><li>React Native</li><li>Expo</li><li>Capacitor</li><li>Ionic</li><li>Cordova</li><li>NativeScript</li><li>.NET</li><li>Cargo</li><li>Tauri</li><li>Maestro</li><li>Patrol</li><li>Detox</li><li>scrcpy</li><li>Frida</li><li>idb</li><li>ios-deploy</li><li>go-ios</li><li>pymobiledevice3</li><li>mobile-mcp</li></ul>
+  </div>
+</section>
+
+<section id="start">
+  <div class="in">
+    <h2>Get started</h2>
+    <p class="intro">There is no download yet, so you build Dawr from source. You need a JDK, version 17 or later. Gradle gets the rest.</p>
+    <div class="ways">
+      <div>
+        <h3>The app</h3>
+        <p>It brings its own <code>dawr</code> command, which you link from the Options menu.</p>
+        <div class="code"><pre id="c1">git clone https://github.com/m7mdra/dawr.git
+cd dawr
+./gradlew :app:createDistributable
+open app/build/compose/binaries/main/app</pre><button type="button" data-copy="c1">Copy</button></div>
+      </div>
+      <div>
+        <h3>Only the command</h3>
+        <p>It works the same without the app. Both use one ledger in <code>~/.dawr</code>.</p>
+        <div class="code"><pre id="c2">git clone https://github.com/m7mdra/dawr.git
+cd dawr
+./gradlew :cli:installDist
+cli/build/install/dawr/bin/dawr list</pre><button type="button" data-copy="c2">Copy</button></div>
+      </div>
+    </div>
+
+    <div class="setup">
+      <div>
+        <h3 id="rule">Tell your agents</h3>
+        <p>Put this in the <code>CLAUDE.md</code> or <code>AGENTS.md</code> of your project.</p>
+        <p>In Claude Code, add the guard as well. <code>dawr hook-config</code> prints the settings for it.</p>
+        <h3>Know the limits</h3>
+        <ul>
+          <li>Dawr is made for macOS. On Linux the tests pass, with Android devices only. Windows is not supported yet.</li>
+          <li>The app that you build is not signed, unless you sign it with your own certificate.</li>
+          <li>Dawr does not see a command that runs without <code>dawr exec</code>.</li>
+        </ul>
+      </div>
+      <div class="code tall"><pre id="c3" tabindex="0">## Devices
+Never run adb, emulator, xcrun simctl, xcodebuild -destination, flutter run/test
+on a device, react-native run-*, expo run:*, or gradle connected*/install*
+tasks directly.
+1. dawr claim --owner "&lt;your name&gt;" --purpose "&lt;your task&gt;" ...
+   (add --queue if busy, then run `dawr wait --ticket N` in the background)
+   A busy answer shows how many wait already. If that is too many, claim another device.
+   If the device is shut down, run: dawr boot &lt;lease&gt;
+2. Run every device command as: dawr exec &lt;lease&gt; -- &lt;cmd&gt;
+   This includes fastlane, Appium, pytest and your own scripts when they use a device.
+   Run long commands, such as test suites, in the background.
+3. dawr release &lt;lease&gt; as soon as you are done, including after failures.
+4. If somebody asks for your device, answer: dawr release &lt;lease&gt;, or
+   dawr decline &lt;lease&gt; "&lt;why, or when it is free&gt;"
+   To ask for a device that is held: dawr claim ... --queue --ask "&lt;reason&gt;"
+If a command is denied, you do not hold a lease. Claim one. Do not work around it.</pre><button type="button" data-copy="c3">Copy</button></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="in">
+    <p class="brand"><img src="favicon.svg" alt="" width="30" height="30">Dawr <span lang="ar" dir="rtl">&#1583;&#1608;&#1585;</span></p>
+    <nav aria-label="Links">
+      <a href="https://github.com/m7mdra/dawr">Source</a>
+      <a href="https://github.com/m7mdra/dawr#commands">All commands</a>
+      <a href="https://github.com/m7mdra/dawr/issues">Issues</a>
+      <a href="https://github.com/m7mdra/dawr/blob/main/LICENSE">Apache License 2.0</a>
+      <a href="https://m7mdra.sd/">m7mdra.sd</a>
+    </nav>
+  </div>
+</footer>
+<script src="script.js"></script>
+</body>
+</html>
