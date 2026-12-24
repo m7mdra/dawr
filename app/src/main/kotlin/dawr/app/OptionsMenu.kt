@@ -13,9 +13,10 @@ import dawr.core.LoginItem
 
 /** What an installed app can set up on this machine. Null stands for an app that is not installed. */
 @Composable
-fun OptionsMenu(loginItem: LoginItem?, commandLink: CommandLink?, copy: (String) -> Unit, say: (String) -> Unit) {
+fun OptionsMenu(loginItem: LoginItem?, commandLink: CommandLink?, updates: Updates?, copy: (String) -> Unit, say: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var atLogin by remember { mutableStateOf(loginItem?.isEnabled() ?: false) }
+    var looks by remember { mutableStateOf(updates?.isEnabled() ?: false) }
 
     @Composable
     fun Entry(text: String, enabled: Boolean, action: () -> Unit) = DropdownMenuItem(
@@ -38,6 +39,10 @@ fun OptionsMenu(loginItem: LoginItem?, commandLink: CommandLink?, copy: (String)
                 val result = commandLink?.install() ?: return@Entry
                 if (result is CommandLink.Result.NeedsAdmin) copy(result.command)
                 say(result.message())
+            }
+            Entry(if (looks) "Do not look for updates" else "Look for updates", updates != null) {
+                updates?.setEnabled(!looks)
+                looks = updates?.isEnabled() ?: false
             }
         }
     }

@@ -44,6 +44,10 @@ macOS warns about an app that has no Developer ID certificate. With these variab
 ./gradlew :app:notarizeDmg
 ```
 
+### Version of a release
+
+The app compares its version, from `build.gradle.kts`, with the tag of the newest release. So set the version before you build a release, and use it as the tag, such as `v0.2.0`. Other tags, drafts and pre-releases are ignored.
+
 ## Commands
 
 | Command | What it does |
@@ -282,6 +286,8 @@ These actions exist only in the app. An agent has no command for them.
 macOS asks only once whether Dawr may show notifications, at its first start. If you missed that, turn them on in System Settings, under Notifications. The window that shows a request opens in any case.
 
 A command that runs longer than 2 hours is marked on its card. An installed app can open at login, under Options.
+
+At its start and then once a day, the app asks GitHub for the newest release of Dawr. When there is a newer version, the window and the menu of the tray icon show it, and a click opens its page. The app installs nothing. "Do not look for updates" under Options turns this off. The app uses the internet for nothing else.
 
 ### The command in the app
 
