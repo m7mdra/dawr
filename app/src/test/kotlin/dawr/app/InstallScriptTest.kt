@@ -117,7 +117,7 @@ class InstallScriptTest {
         val (second, output) = install(newest = "releases/tag/v1.10.0")
         assertEquals(0, second, output)
         assertEquals("1.10.0", installed())
-        assertEquals("Getting Dawr 1.10.0\nDawr 1.10.0 is in $apps.\n", output)
+        assertEquals("Getting Dawr 1.10.0\nDawr 1.10.0 is in $app.\n", output)
         assertFalse(opened.exists())
     }
 
