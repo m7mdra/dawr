@@ -85,10 +85,13 @@ class BundledCliTest {
     @Test
     fun `the command works in a folder that was deleted`() {
         val gone = temp.resolve("gone")
-        val there = "/bin/mkdir '$gone' && cd '$gone' && /bin/rmdir '$gone' && exec \"$0\" \"$@\""
-        val (code, output) = run(Path("/bin/sh"), "-c", there, "${runtime.resolve("cli/bin/dawr")}", "status", "--json")
+        // A new zsh does not know the path of such a folder and passes a dot on.
+        for (start in listOf("exec", "exec /usr/bin/env PWD=.")) {
+            val there = "/bin/mkdir '$gone' && cd '$gone' && /bin/rmdir '$gone' && $start \"$0\" \"$@\""
+            val (code, output) = run(Path("/bin/sh"), "-c", there, "${runtime.resolve("cli/bin/dawr")}", "status", "--json")
 
-        assertEquals(0 to empty, code to output)
+            assertEquals(0 to empty, code to output, start)
+        }
     }
 
     @Test

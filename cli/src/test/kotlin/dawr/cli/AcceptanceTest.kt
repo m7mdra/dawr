@@ -122,17 +122,32 @@ class AcceptanceTest {
     @DisabledOnOs(OS.WINDOWS)
     fun `every command works in a folder that was deleted, except exec`() {
         val gone = temp.resolve("gone")
-        val fromThere = listOf("/bin/sh", "-c", "mkdir '$gone' && cd '$gone' && rmdir '$gone' && exec \"$0\" \"$@\"")
         assertEquals(0, start("add", "desktop:mac", "--kind", "desktop", "--name", "Mac").finish().first)
 
-        val (code, claimed) = start("claim", "--device", "desktop:mac", "--owner", "a", before = fromThere).finish()
-        assertEquals(0, code, claimed)
-        val key = checkNotNull(Regex("lease: (\\S+)").find(claimed)).groupValues[1]
-        val refused = start("exec", key, "--", "touch", "here", before = fromThere).finish()
-        assertEquals(126, refused.first, refused.second)
-        assertContains(refused.second, "The folder that this command runs in was deleted. Change to another folder first.")
-        assertEquals(0, start("release", key, before = fromThere).finish().first)
-        assertEquals(0, start("guard", before = fromThere).finish("""{"tool_name":"Bash","tool_input":{"command":"ls"}}""").first)
+        // A new zsh does not know the path of such a folder and passes a dot on.
+        for (start in listOf("exec", "exec /usr/bin/env PWD=.")) {
+            val fromThere = listOf("/bin/sh", "-c", "mkdir '$gone' && cd '$gone' && rmdir '$gone' && $start \"$0\" \"$@\"")
+            val (code, claimed) = start("claim", "--device", "desktop:mac", "--owner", "a", before = fromThere).finish()
+            assertEquals(0, code, claimed)
+            val key = checkNotNull(Regex("lease: (\\S+)").find(claimed)).groupValues[1]
+            val refused = start("exec", key, "--", "touch", "here", before = fromThere).finish()
+            assertEquals(126, refused.first, refused.second)
+            assertContains(refused.second, "The folder that this command runs in was deleted, or you may not read it. Change to another folder first.")
+            assertEquals(0, start("release", key, before = fromThere).finish().first)
+            assertEquals(0, start("guard", before = fromThere).finish("""{"tool_name":"Bash","tool_input":{"command":"ls"}}""").first)
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `exec works in a folder that exists, whatever the environment says about it`() {
+        assertEquals(0, start("add", "desktop:mac", "--kind", "desktop", "--name", "Mac").finish().first)
+        val key = checkNotNull(Regex("lease: (\\S+)").find(start("claim", "--device", "desktop:mac", "--owner", "a").finish().second)).groupValues[1]
+
+        listOf("DAWR_FOLDER_GONE=1", "PWD=.", "PWD=/no/such/folder").forEach {
+            val (code, output) = start("exec", key, "--", "true", before = listOf("/usr/bin/env", it)).finish()
+            assertEquals(0, code, "$it: $output")
+        }
     }
 
     @Test
