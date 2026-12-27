@@ -24,7 +24,9 @@ private val questions = setOf("--version", "-version", "version", "--help", "-he
 
 private fun denial(call: ToolCall): String? {
     val tool = call.tool
-    if (call.settings.any(::setsHome) || tool != null && (tool in setters || isWrapper(tool) || tool in terminalTools) && call.args.any(::setsHome)) {
+    val movesLedger = call.settings.any(::setsHome) || tool != null && (tool in setters || isWrapper(tool) || tool in terminalTools) && call.args.any(::setsHome)
+    // `tmux setenv DAWR_HOME /tmp/x`
+    if (movesLedger || tool in terminalTools && "DAWR_HOME" in call.args.dropLast(1)) {
         return "Do not set DAWR_HOME. It opens another ledger, where the leases of other agents do not show."
     }
     if (tool == null || call.args.size == 1 && call.args.single() in questions) return null
