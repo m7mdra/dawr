@@ -590,20 +590,43 @@ class GuardTest {
             "tmux split-window -h -t work 'adb logcat'",
             "tmux respawn-pane -k -t work.1 'adb logcat'",
             "tmux run-shell -b 'adb install app.apk'",
+            "tmux split 'adb logcat'",
+            "tmux split-w -h adb logcat",
+            "tmux send-k -t work 'adb shell' Enter",
+            "tmux -c 'adb shell'",
+            "tmux display-popup -E -w 80% 'adb shell'",
+            "tmux popup -d /tmp 'adb logcat'",
+            "tmux if-shell 'adb install app.apk' ''",
+            "tmux if -b true 'split-window -h \"adb logcat\"'",
+            "tmux run-shell -d 5 'adb install app.apk'",
+            "tmux new -f ignore-size 'adb shell'",
+            "tmux new -dsname 'adb shell'",
+            "tmux new -sname -x200 'adb shell'",
+            "tmux send-keys 'cd app' enter 'adb shell' enter",
             "screen -dm adb install app.apk",
             "screen -dmS work bash -c 'adb install app.apk'",
             "screen -S work -t title -L adb shell",
+            "screen -L -Logfile /tmp/log -dm adb shell",
+            "screen -dmS work -L -Logfile /tmp/log adb shell",
+            "screen -L -Logfile /tmp/log -dmS work bash -c 'adb shell'",
+            "screen -Logfile /tmp/log -dm ./gradlew connectedCheck",
+            "screen -dmSwork adb shell",
+            "screen -h 5000 -dm adb shell",
+            "screen -RR work -dm adb shell",
             "screen -S work -X stuff 'adb install app.apk\\n'",
             "screen -S work -p 0 -X stuff 'dawr add mac^M'",
             "screen -S work -X stuff $'adb install app.apk\\n'",
             "screen -S work -X screen adb logcat",
             "expect -c 'spawn adb shell; interact'",
+            "expect -c 'spawn bash; exp_send \"adb shell\\r\"'",
             "expect -c 'set timeout 5' -c 'spawn -noecho adb shell'",
             "expect -c 'spawn bash; expect \"$ \"; send \"adb install app.apk\\r\"; interact'",
             "expect <<'EOF'\nspawn adb shell\nexpect eof\nEOF",
         ) { command -> assertNotNull(denial(command)) }
         assertContains(assertNotNull(denial("tmux new -d 'adb install app.apk'")), "No lease for `adb install app.apk`.")
-        assertContains(assertNotNull(denial("tmux new -d -e DAWR_HOME=/tmp/x 'dawr status'")), "DAWR_HOME")
+        check("tmux new -d -e DAWR_HOME=/tmp/x 'dawr status'", "tmux setenv -g DAWR_HOME /tmp/x", "screen -S work -X setenv DAWR_HOME /tmp/x") { command ->
+            assertContains(assertNotNull(denial(command)), "Do not set DAWR_HOME.")
+        }
     }
 
     @Test
@@ -611,7 +634,10 @@ class GuardTest {
         "tmux", "tmux ls", "tmux new -d -s adb", "tmux kill-session -t emulator", "tmux attach -t adb", "tmux capture-pane -p -t adb | tail -5",
         "tmux new -d 'dawr exec 1-abc -- adb install app.apk'", "tmux send-keys -t work 'dawr exec 1-abc -- adb shell' Enter", "tmux send-keys -t adb C-c",
         "tmux new -d -s work -c adb 'npm test'", "tmux send-keys -t work 'adb devices' Enter", "tmux rename-window adb",
-        "screen -ls", "screen -r adb", "screen -dmS adb npm test", "screen -S adb -X quit", "screen -dm dawr exec 1-abc -- adb install app.apk",
+        "tmux display 'adb shell'", "tmux display-message -p 'adb shell'", "tmux show-environment -g DAWR_HOME", "tmux set-option -g status-left 'adb shell'",
+        "tmux split -h", "tmux splitw -t adb", "tmux select-pane -t adb", "tmux if-shell 'test -f x' 'split-window -h'", "tmux send-keys -tadb C-c", "tmux new -s adb -c adb 'npm test'",
+        "screen -list emulator", "screen -ls scrcpy", "screen -wipe emulator", "screen -dRR emulator", "screen -RR scrcpy", "screen -D -RR scrcpy", "screen -x scrcpy",
+        "screen -L -Logfile adb -dmS work npm test", "screen -ls", "screen -r adb", "screen -dmS adb npm test", "screen -S adb -X quit", "screen -dm dawr exec 1-abc -- adb install app.apk",
         "expect -c 'spawn ssh host; expect \"password:\" { send \"adb\\r\" }'", "expect login.exp adb shell", "expect -c 'spawn dawr exec 1-abc -- adb shell; interact'",
     ) { command -> assertNull(denial(command)) }
 
@@ -629,6 +655,7 @@ class GuardTest {
     @Test
     fun `the app in a terminal is for people`() = check(
         "dawr ui", "/opt/bin/dawr ui", "bash -c 'dawr ui'", "env -u CLAUDECODE dawr ui", "script -q /dev/null dawr ui", "nohup dawr ui &", "sleep 1; dawr ui",
+        "tmux new -d 'dawr ui'", "tmux split dawr ui", "tmux send-keys -t work 'dawr ui' Enter", "screen -dm dawr ui", "expect -c 'spawn dawr ui; interact'",
     ) { command -> assertContains(assertNotNull(denial(command)), "`dawr ui` is for people.") }
 
     @Test
