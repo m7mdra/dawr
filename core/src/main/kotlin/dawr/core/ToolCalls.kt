@@ -38,6 +38,7 @@ private val wrappers = mapOf(
     "exec" to Wrapper(setOf("-a")),
     "nohup" to Wrapper(),
     "setsid" to Wrapper(),
+    "spawn" to Wrapper(setOf("-ignore")),
     "arch" to Wrapper(),
     "caffeinate" to Wrapper(setOf("-t", "-w")),
     "stdbuf" to Wrapper(setOf("-i", "-o", "-e")),
@@ -106,6 +107,8 @@ private fun startedBy(call: ToolCall, input: String?): List<Started> {
         "mise", "bundle", "bundler", "uv", "uvx" -> startedByRunner(tool, call)
         in launchers -> listOfNotNull(launched(tool, call))
         in wrappers -> wrapped(tool, args, input)
+        in terminalTools -> startedInTerminal(tool, args, input).map { Started(it) }
+        "send" -> typedByExpect(args).map { Started(it) }
         else -> when {
             isScript(tool) -> listOfNotNull(startedByScript(call))
             tool.startsWith("python") -> listOfNotNull(startedByPython(call))

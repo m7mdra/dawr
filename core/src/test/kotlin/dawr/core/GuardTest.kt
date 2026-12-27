@@ -577,6 +577,45 @@ class GuardTest {
     ) { command -> assertContains(assertNotNull(denial(command)), "ledger") }
 
     @Test
+    fun `a command in another terminal needs a lease too`() {
+        check(
+            "tmux new -d 'adb install app.apk'",
+            "tmux new-session -d -s work -x 200 -y 50 'cd app && ./gradlew connectedCheck'",
+            "tmux new-session -d -s work adb install app.apk",
+            "tmux -L agents -f /dev/null new -d 'dawr add mac'",
+            "tmux new -d -s work \\; send-keys -t work 'adb shell' Enter",
+            "tmux new -d; tmux send-keys -t work 'adb install app.apk' Enter",
+            "tmux send-keys -t work adb Space install Space app.apk C-m",
+            "tmux send -t work 'cd app' Enter 'adb install app.apk' Enter",
+            "tmux split-window -h -t work 'adb logcat'",
+            "tmux respawn-pane -k -t work.1 'adb logcat'",
+            "tmux run-shell -b 'adb install app.apk'",
+            "screen -dm adb install app.apk",
+            "screen -dmS work bash -c 'adb install app.apk'",
+            "screen -S work -t title -L adb shell",
+            "screen -S work -X stuff 'adb install app.apk\\n'",
+            "screen -S work -p 0 -X stuff 'dawr add mac^M'",
+            "screen -S work -X stuff $'adb install app.apk\\n'",
+            "screen -S work -X screen adb logcat",
+            "expect -c 'spawn adb shell; interact'",
+            "expect -c 'set timeout 5' -c 'spawn -noecho adb shell'",
+            "expect -c 'spawn bash; expect \"$ \"; send \"adb install app.apk\\r\"; interact'",
+            "expect <<'EOF'\nspawn adb shell\nexpect eof\nEOF",
+        ) { command -> assertNotNull(denial(command)) }
+        assertContains(assertNotNull(denial("tmux new -d 'adb install app.apk'")), "No lease for `adb install app.apk`.")
+        assertContains(assertNotNull(denial("tmux new -d -e DAWR_HOME=/tmp/x 'dawr status'")), "DAWR_HOME")
+    }
+
+    @Test
+    fun `another terminal is fine without a device`() = check(
+        "tmux", "tmux ls", "tmux new -d -s adb", "tmux kill-session -t emulator", "tmux attach -t adb", "tmux capture-pane -p -t adb | tail -5",
+        "tmux new -d 'dawr exec 1-abc -- adb install app.apk'", "tmux send-keys -t work 'dawr exec 1-abc -- adb shell' Enter", "tmux send-keys -t adb C-c",
+        "tmux new -d -s work -c adb 'npm test'", "tmux send-keys -t work 'adb devices' Enter", "tmux rename-window adb",
+        "screen -ls", "screen -r adb", "screen -dmS adb npm test", "screen -S adb -X quit", "screen -dm dawr exec 1-abc -- adb install app.apk",
+        "expect -c 'spawn ssh host; expect \"password:\" { send \"adb\\r\" }'", "expect login.exp adb shell", "expect -c 'spawn dawr exec 1-abc -- adb shell; interact'",
+    ) { command -> assertNull(denial(command)) }
+
+    @Test
     fun `another ledger is not for agents`() = check(
         "DAWR_HOME=/tmp/x dawr claim", "export DAWR_HOME=/tmp/x", "env DAWR_HOME=/tmp/x dawr status", "A=1 DAWR_HOME=x ls", "bash -c 'DAWR_HOME=/tmp/x dawr claim'",
     ) { command -> assertContains(assertNotNull(denial(command)), "DAWR_HOME") }
