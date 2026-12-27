@@ -176,7 +176,7 @@ idle timeout: 30m</pre>
     <div class="split">
       <div>
         <h3>Some actions are only yours</h3>
-        <p>Agents have no command for these. They exist only in the app.</p>
+        <p>These are not for agents. They exist only in the app, in its window or in a terminal.</p>
       </div>
       <dl class="media">
         <div><dt>Take over</dt><dd>Stops the agent's command and gives the device to you, before anyone who waits.</dd></div>
@@ -184,6 +184,29 @@ idle timeout: 30m</pre>
         <div><dt>Front</dt><dd>Moves a ticket to the front of the queue.</dd></div>
         <div><dt>Out of service</dt><dd>Hides a free device from claims until you bring it back.</dd></div>
       </dl>
+    </div>
+
+    <div class="split">
+      <div>
+        <h3>The app in a terminal</h3>
+        <p><code>dawr ui</code> shows the same cards and queue without a window, also over SSH. You move with the arrows, and each action has a key. Enter opens the queue or the events on the full screen. It is for people. The <a href="#rule">rule for agents</a> forbids it, and the guard blocks it.</p>
+      </div>
+      <div class="screen"><pre role="img" aria-label="A terminal with two device cards. login tests uses the Pixel 9, and the Galaxy S24 is free. Each card lists its actions and their keys."> <b>Dawr</b>  1 free, 1 in use, 1 waiting
+ <b>Real devices</b>  2 devices, 1 free
+┏━ <b>Pixel 9</b> ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ <span class="a">● In use</span> ━┓
+┃ Android 16 phone                                       ┃
+┃ login tests  sign-in on a real phone                   ┃
+┃ Held 5s, running 4s                                    ┃
+┃ $ ./gradlew connectedDebugAndroidTest                  ┃
+┃ <b>u</b> Queue  <b>r</b> Release  <b>v</b> Revoke  <b>t</b> Take over              ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+╭─ <b>Galaxy S24</b> ────────────────────────────────── <span class="f">● Free</span> ─╮
+│ Android 16 phone                                       │
+│ <b>c</b> Claim  <b>s</b> Out of service                              │
+╰────────────────────────────────────────────────────────╯
+
+ <b>arrows</b> Move  <b>enter</b> Actions  <b>tab</b> Queue  <b>p</b> Show panels
+ <b>o</b> Options  <b>?</b> Keys  <b>q</b> Quit</pre></div>
     </div>
   </div>
 </section>
@@ -266,6 +289,7 @@ tasks directly.
 4. If somebody asks for your device, answer: dawr release &lt;lease&gt;, or
    dawr decline &lt;lease&gt; "&lt;why, or when it is free&gt;"
    To ask for a device that is held: dawr claim ... --queue --ask "&lt;reason&gt;"
+Never run `dawr ui`. It is for people, and it can take devices away from others.
 If a command is denied, you do not hold a lease. Claim one. Do not work around it.</pre><button type="button" data-copy="c3">Copy</button></div>
     </div>
   </div>
