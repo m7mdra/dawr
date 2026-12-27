@@ -60,6 +60,9 @@ sealed interface Action {
     data class Front(val ticketId: Long) : Action
 }
 
+/** As many as the small panel of the events needs. */
+const val FEW_EVENTS = 200
+
 data class News(val title: String, val text: String)
 
 /** Everything behind the window of the app and behind `dawr ui`. Its functions block, so nobody calls them from the thread that draws. */
@@ -79,6 +82,9 @@ class Desk(
 
     /** What the person should hear when the window is closed too. */
     val news = Channel<News>(Channel.UNLIMITED)
+
+    /** How many events the state has. */
+    @Volatile var eventLimit = FEW_EVENTS
 
     private val reaping = ReentrantLock()
     @Volatile private var reapProblem: String? = null
@@ -143,7 +149,7 @@ class Desk(
         val before = state.value
         val after = try {
             withLedger { ledger ->
-                val board = ledger.board()
+                val board = ledger.board(eventLimit)
                 // Last, because a request that was taken is not told again.
                 ledger.takeRequestsToPeople(now()).forEach { news.trySend(News("${it.owner} asks for ${board.nameOf(it.leaseId)}", it.reason)) }
                 before.copy(board = board, now = now(), problem = reapProblem)

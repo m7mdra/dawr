@@ -56,6 +56,7 @@ class TerminalUi private constructor(private val terminal: Terminal) {
         while (!ui.wantsToQuit) {
             terminal.updateSize().let { ui.resize(it.width, it.height) }
             ui.show(updates.release.value)
+            desk.eventLimit = ui.wantedEvents
             ui.show(desk.state.value)
             refusals(desk).forEach(ui::say)
             generateSequence { desk.news.tryReceive().getOrNull() }.forEach { ui.say("${it.title}. ${it.text}"); ui.ring() }

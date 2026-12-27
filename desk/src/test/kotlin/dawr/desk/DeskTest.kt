@@ -95,6 +95,20 @@ class DeskTest {
     }
 
     @Test
+    fun `it reads as many events as the screen wants`() {
+        val desk = desk()
+        desk.look()
+        repeat(3) { desk.perform(Action.OutOfService("android:one")); desk.perform(Action.Restore("android:one")) }
+        val all = desk.state.value.board?.events.orEmpty()
+
+        desk.eventLimit = 4
+        desk.refresh()
+
+        assertTrue(all.size > 4)
+        assertEquals(all.take(4), desk.state.value.board?.events)
+    }
+
+    @Test
     fun `the window goes on while a device that hangs is cleared`() {
         val inside = CountDownLatch(1)
         val goOn = CountDownLatch(1)

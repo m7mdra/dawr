@@ -146,10 +146,12 @@ internal class Notice(title: String, private val message: String) : Box(title) {
 
 internal object Help : Box("Keys") {
     private val keys = listOf(
-        "arrows, h j k l" to "Move between the cards, tickets or events",
-        "enter" to "Show what you can do with the card or the ticket",
+        "arrows, h j k l" to "Move between the cards, the queue and the events",
+        "enter" to "Show what you can do with the card or the ticket, or open the queue or the events on the full screen",
         "a letter on a card" to "Do that at once",
         "tab" to "Go to the queue, the events and back",
+        "space, b" to "One page down or up",
+        "esc" to "Go back",
         "p" to "Hide or show the queue and the events",
         "+ and -" to "Change their height",
         "o" to "Options",
