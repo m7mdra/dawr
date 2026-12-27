@@ -6,6 +6,7 @@ import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.core.context
 import com.github.ajalt.clikt.core.parse
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.eagerOption
@@ -78,6 +79,8 @@ class Cli(
 
 private class DawrCommand : CliktCommand(name = "dawr") {
     init {
+        // Otherwise `@anna` in a note is read as the name of a file with more arguments.
+        context { readArgumentFile = null }
         eagerOption("--version", help = "Show the version and exit") { throw PrintMessage("dawr $dawrVersion") }
     }
 
