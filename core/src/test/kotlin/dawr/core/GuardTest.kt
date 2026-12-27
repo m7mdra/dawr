@@ -606,6 +606,13 @@ class GuardTest {
             "screen -dm adb install app.apk",
             "screen -dmS work bash -c 'adb install app.apk'",
             "screen -S work -t title -L adb shell",
+            "screen -L -Logfile /tmp/log -dm adb shell",
+            "screen -dmS work -L -Logfile /tmp/log adb shell",
+            "screen -L -Logfile /tmp/log -dmS work bash -c 'adb shell'",
+            "screen -Logfile /tmp/log -dm ./gradlew connectedCheck",
+            "screen -dmSwork adb shell",
+            "screen -h 5000 -dm adb shell",
+            "screen -RR work -dm adb shell",
             "screen -S work -X stuff 'adb install app.apk\\n'",
             "screen -S work -p 0 -X stuff 'dawr add mac^M'",
             "screen -S work -X stuff $'adb install app.apk\\n'",
@@ -629,7 +636,8 @@ class GuardTest {
         "tmux new -d -s work -c adb 'npm test'", "tmux send-keys -t work 'adb devices' Enter", "tmux rename-window adb",
         "tmux display 'adb shell'", "tmux display-message -p 'adb shell'", "tmux show-environment -g DAWR_HOME", "tmux set-option -g status-left 'adb shell'",
         "tmux split -h", "tmux splitw -t adb", "tmux select-pane -t adb", "tmux if-shell 'test -f x' 'split-window -h'", "tmux send-keys -tadb C-c", "tmux new -s adb -c adb 'npm test'",
-        "screen -ls", "screen -r adb", "screen -dmS adb npm test", "screen -S adb -X quit", "screen -dm dawr exec 1-abc -- adb install app.apk",
+        "screen -list emulator", "screen -ls scrcpy", "screen -wipe emulator", "screen -dRR emulator", "screen -RR scrcpy", "screen -D -RR scrcpy", "screen -x scrcpy",
+        "screen -L -Logfile adb -dmS work npm test", "screen -ls", "screen -r adb", "screen -dmS adb npm test", "screen -S adb -X quit", "screen -dm dawr exec 1-abc -- adb install app.apk",
         "expect -c 'spawn ssh host; expect \"password:\" { send \"adb\\r\" }'", "expect login.exp adb shell", "expect -c 'spawn dawr exec 1-abc -- adb shell; interact'",
     ) { command -> assertNull(denial(command)) }
 

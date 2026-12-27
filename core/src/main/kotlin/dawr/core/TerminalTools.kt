@@ -51,7 +51,7 @@ private fun startedByTmuxCommand(word: String, args: List<String>): List<ShellCo
 private fun program(words: List<String>) = if (words.size == 1) shellCommands(words.single()) else listOf(ShellCommand(words))
 
 private fun startedByScreen(args: List<String>): List<ShellCommand> {
-    val options = Options(args, "ceghprRsStTxX")
+    val options = Options(args, "cehpsStTX", withSession = "rRx", words = setOf("-Logfile", "-ls", "-list", "-wipe"))
     return when (options['X']) {
         null, "screen", "exec" -> listOf(ShellCommand(options.rest))
         "stuff" -> shellCommands(withLines(options.rest.joinToString(" ")))
@@ -70,8 +70,11 @@ private val newLine = Regex("""\\[nr]|\\01[25]|\^[MJ]""")
 /** `screen` and `expect` have their own ways to write the Enter key. */
 private fun withLines(text: String) = text.replace(newLine, "\n")
 
-/** The options before the words of a command. Letters can stand together, and the first one of [withValue] takes the rest of its word or the next word. */
-private class Options(args: List<String>, withValue: String) {
+/**
+ * The options before the words of a command. Letters can stand together, and the first one of [withValue] takes the rest
+ * of its word or the next word. A letter of [withSession] and an option in [words] take only the next word.
+ */
+private class Options(args: List<String>, withValue: String, withSession: String = "", words: Set<String> = emptySet()) {
     private val values = mutableMapOf<Char, String>()
     val rest: List<String>
 
@@ -80,8 +83,12 @@ private class Options(args: List<String>, withValue: String) {
         while (args.getOrNull(next)?.startsWith("-") == true) {
             val word = args[next++]
             if (word == "--") break
-            val at = (1..word.lastIndex).firstOrNull { word[it] in withValue } ?: continue
-            values[word[at]] = word.drop(at + 1).ifEmpty { args.getOrNull(next++).orEmpty() }
+            val at = (1..word.lastIndex).firstOrNull { word[it] in withValue && word !in words }
+            if (at != null) {
+                values[word[at]] = word.drop(at + 1).ifEmpty { args.getOrNull(next++).orEmpty() }
+            } else if ((word in words || word.any { it in withSession }) && args.getOrNull(next)?.startsWith("-") == false) {
+                next++
+            }
         }
         rest = args.drop(next)
     }
