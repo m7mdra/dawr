@@ -26,6 +26,9 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     private val cards = Cards()
     private val panels = Panels(zone)
     private var focus = Focus.CARDS
+
+    /** The queue or the events fill the screen. */
+    private var isFull = false
     private var box: Box? = null
     private var width = 80
     private var height = 24
@@ -46,6 +49,9 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
         private set
 
     private var bell = false
+
+    /** How many events the screen can show. */
+    val wantedEvents get() = panels.events.wanted
 
     fun say(text: String) {
         message = text
@@ -83,7 +89,11 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     }
 
     /** What a letter acts on. */
-    private fun subject(): Any? = if (focus == Focus.QUEUE) panels.selected?.id else cards.selected?.card?.let { it.device.id to it.lease?.id }
+    private fun subject(): Any? = when {
+        focus == Focus.CARDS -> cards.selected?.card?.let { it.device.id to it.lease?.id }
+        isFull && focus == Focus.QUEUE -> panels.queue.selected?.id
+        else -> null
+    }
 
     private fun arrange() {
         val board = state.board ?: return
@@ -142,15 +152,38 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
             key.isKey('q') -> wantsToQuit = true
             key.isKey('?') -> box = Help
             key.isKey('o') -> box = Menu("Options", options().mapIndexed { index, option -> Entry('1' + index, option.text, option.enabled) { null.also { option.choose() } } })
+            isFull -> pressOnFull(key, direction)
             key.isKey('p') -> togglePanels()
             key.isKey('+') || key.isKey('=') -> panels.grow(1)
             key.isKey('-') -> panels.grow(-1)
             key == Key.Named.TAB -> turnFocus(1)
             key == Key.Named.BACK_TAB -> turnFocus(-1)
             key == Key.Named.ESCAPE -> focus = Focus.CARDS
-            focus == Focus.CARDS -> cards.move(direction) || isQuiet() || pressOnCard(key)
-            focus == Focus.QUEUE -> panels.moveInQueue(direction) || isQuiet() || pressOnTicket(key)
-            else -> panels.moveInEvents(direction)
+            focus != Focus.CARDS -> pressOnPanel(direction)
+            direction == Key.Named.DOWN && cards.isInLastRow && panels.shown -> focus = Focus.QUEUE
+            else -> cards.move(direction) || isQuiet() || pressOnCard(key)
+        }
+    }
+
+    private fun pressOnPanel(key: Key) {
+        when (key) {
+            Key.Named.ENTER -> isFull = true
+            Key.Named.UP -> focus = Focus.CARDS
+            Key.Named.LEFT -> focus = Focus.QUEUE
+            Key.Named.RIGHT -> focus = Focus.EVENTS
+            else -> Unit
+        }
+    }
+
+    private fun pressOnFull(key: Key, direction: Key) {
+        when {
+            key == Key.Named.ESCAPE -> {
+                isFull = false
+                panels.events.reset()
+            }
+            key == Key.Named.TAB || key == Key.Named.BACK_TAB -> focus = if (focus == Focus.QUEUE) Focus.EVENTS else Focus.QUEUE
+            focus == Focus.EVENTS -> panels.events.move(direction)
+            else -> panels.queue.move(direction) || isQuiet() || pressOnTicket(key)
         }
     }
 
@@ -194,7 +227,7 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     }
 
     private fun pressOnTicket(key: Key): Boolean {
-        val ticket = panels.selected ?: return false
+        val ticket = panels.queue.selected ?: return false
         val entries = ticketEntries(ticket)
         box = if (key == Key.Named.ENTER) {
             Menu("Ticket of ${ticket.owner}", entries) { board -> board.queue.any { it.id == ticket.id } }
@@ -205,7 +238,7 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     }
 
     private fun ticketEntries(ticket: Ticket) = listOfNotNull(
-        Entry('f', "Front") { null.also { perform(Action.Front(ticket.id)) } }.takeUnless { panels.selectedIsFirst },
+        Entry('f', "Front") { null.also { perform(Action.Front(ticket.id)) } }.takeUnless { panels.queue.selectedIsFirst },
         Entry('c', "Cancel") { null.also { perform(Action.Cancel(ticket.id)) } },
     )
 
@@ -236,6 +269,7 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     }
 
     private fun drawBoard(canvas: Canvas, board: Board, top: Int, room: Int) {
+        if (isFull) return panels.drawFull(canvas, top, room, state.now, focus)
         val low = panels.height(room, focus != Focus.CARDS)
         if (board.cards.isEmpty()) {
             wrap("No devices yet. Connect a phone with USB debugging, or create an emulator or a simulator.", width - 2).forEachIndexed { index, line -> canvas.put(1, top + 1 + index, line, Style.MUTED) }
@@ -247,13 +281,21 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
 
     private fun footer(): List<List<Span>> {
         message?.takeIf { clock() < messageEnds }?.let { text -> return wrap(text, width - 2, 3).map { listOf(Span(it, Style.BOLD)) } }
-        val here = when (focus) {
-            Focus.CARDS -> listOf(hint("enter", "Actions"), hint("tab", "Queue"))
-            Focus.QUEUE -> panels.selected?.let { ticket -> ticketEntries(ticket).map { button(it.key, it.label) } }.orEmpty() + listOf(hint("tab", "Events"))
-            Focus.EVENTS -> listOf(hint("tab", "Devices"))
-        }
-        val everywhere = listOf(hint("p", if (panels.shown) "Hide panels" else "Show panels"), hint("o", "Options"), hint("?", "Keys"), hint("q", "Quit"))
-        return flow(listOf(hint("arrows", if (focus == Focus.EVENTS) "Scroll" else "Move")) + here + everywhere, width - 2).take(2)
+        val everywhere = listOf(hint("o", "Options"), hint("?", "Keys"), hint("q", "Quit"))
+        return flow((if (isFull) fullHints() else hints()) + everywhere, width - 2).take(2)
+    }
+
+    private fun hints() = listOf(
+        hint("arrows", "Move"),
+        hint("enter", if (focus == Focus.CARDS) "Actions" else "Full screen"),
+        hint("tab", when (focus) { Focus.CARDS -> "Queue"; Focus.QUEUE -> "Events"; Focus.EVENTS -> "Devices" }),
+        hint("p", if (panels.shown) "Hide panels" else "Show panels"),
+    )
+
+    private fun fullHints(): List<List<Span>> {
+        val tickets = panels.queue.selected?.takeIf { focus == Focus.QUEUE }?.let(::ticketEntries).orEmpty()
+        return listOf(hint("esc", "Back"), if (focus == Focus.QUEUE) hint("arrows", "Move") else hint("arrows, space", "Scroll")) +
+            tickets.map { button(it.key, it.label) } + listOf(hint("tab", if (focus == Focus.QUEUE) "Events" else "Queue"))
     }
 
     private fun hint(key: String, text: String) = listOf(Span(key, Style.BOLD), Span(" $text", Style.MUTED))
@@ -269,7 +311,7 @@ internal class Ui(private val clock: () -> Long, private val perform: (Action) -
     }
 
     private companion object {
-        val letters = mapOf("h" to Key.Named.LEFT, "j" to Key.Named.DOWN, "k" to Key.Named.UP, "l" to Key.Named.RIGHT)
+        val letters = mapOf("h" to Key.Named.LEFT, "j" to Key.Named.DOWN, "k" to Key.Named.UP, "l" to Key.Named.RIGHT, " " to Key.Named.PAGE_DOWN, "b" to Key.Named.PAGE_UP)
         const val MESSAGE_MS = 8_000L
         const val CHANGE_MS = 700L
         const val REQUEST_MS = 1_000L

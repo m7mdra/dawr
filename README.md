@@ -325,12 +325,16 @@ At its start and then once a day, the app asks GitHub for the newest release of 
 
 | Key | What it does |
 | --- | --- |
-| Arrows, or `h` `j` `k` `l` | Moves between the cards, the tickets or the events |
-| Enter | Lists what you can do with the card or the ticket |
+| Arrows, or `h` `j` `k` `l` | Moves between the cards, the queue and the events, and scrolls on the full screen |
+| Enter | Lists what you can do with the card. On the queue or the events, opens them on the full screen |
+| Esc | Goes back to the normal view |
+| Space, `b` | One page down or up |
 | The letter in front of an action | Does it. Claim asks for how long, and Revoke, Take over and Decline ask for a message |
 | Tab | Goes from the cards to the queue, to the events and back |
 | `p`, `+`, `-` | Hides the queue and the events, or changes their height |
 | `o`, `?`, `q` | Options, the list of keys, and quit |
+
+The queue and the events below the cards show only the start. The full screen shows the purpose of each ticket, and there you can select one, move it to the front or cancel it. The full screen of the events has the date and the whole text, and it loads older events while you scroll, up to the last 10,000.
 
 When an agent asks for your device, the terminal rings its bell and a box opens. `y` gives the device back and `n` declines with a message. Esc is a no without one. While you type somewhere else, the box waits.
 

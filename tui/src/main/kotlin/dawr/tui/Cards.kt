@@ -34,6 +34,8 @@ internal class Cards {
         select(if (found >= 0) found else index)
     }
 
+    val isInLastRow get() = rows.isEmpty() || index >= start(rows.lastIndex)
+
     private fun select(wanted: Int) {
         index = wanted.coerceIn(0, all.lastIndex.coerceAtLeast(0))
         device = selected?.card?.device?.id

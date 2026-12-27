@@ -165,7 +165,7 @@ class UiTest {
     @Test
     fun `a letter for a ticket that has just left does not hit the next one`() {
         show(free(), queue = listOf(ticket(1, "payments"), ticket(2, "search")))
-        press("<TAB>")
+        press("<TAB><ENTER>")
         ui.show(DeskState(Board(listOf(free()), listOf(ticket(2, "search")), emptyList()), NOW))
         press("c")
         assertEquals(emptyList(), actions)
@@ -294,7 +294,7 @@ class UiTest {
             return (actions.last() as Action.OutOfService).deviceId.removePrefix("android:")
         }
 
-        assertEquals(listOf("a", "b", "c", "c", "y", "y", "a", "x"), listOf("", "l", "j", "lj", "ljl<RIGHT>j", "<END>", "<END><UP><UP>k", "<END>h").map(::selectedAfter))
+        assertEquals(listOf("a", "b", "c", "c", "y", "y", "a", "x"), listOf("", "l", "j", "lj", "ljl<RIGHT>", "<END>", "<END><UP><UP>k", "<END>h").map(::selectedAfter))
     }
 
     @Test
@@ -336,7 +336,9 @@ class UiTest {
         show(Card(device(), lease(), null, null), queue = listOf(ticket(1, "payments"), ticket(2, "me", "human", """{"device":"android:Pixel"}""")))
         listOf("You wait for it", "payments", "Any device, waiting 1m", "You", "Pixel, waiting 1m").forEach { assertContains(text, it) }
 
-        press("<TAB>f")
+        press("<TAB>fc")
+        assertEquals(emptyList(), actions, "no ticket is selected in the small panel")
+        press("<ENTER>f")
         assertEquals(emptyList(), actions, "the first one is in front")
         press("<DOWN>f<ENTER><DOWN><ENTER><UP>c")
 
@@ -344,20 +346,118 @@ class UiTest {
     }
 
     @Test
+    fun `enter opens the queue on the full screen and escape goes back`() {
+        show(free(), queue = List(30) { ticket(it + 1L, "agent-$it").copy(purpose = "purpose-$it") })
+        press("<TAB>")
+        assertFalse("purpose-0" in text)
+        assertContains(text, "enter Full screen")
+
+        press("<ENTER>")
+        assertContains(text, "\u203A agent-0")
+        assertContains(text, "purpose-0")
+        assertFalse("Emulators and simulators" in text, "it has the whole screen")
+        press("<END>")
+        assertContains(text, "\u203A agent-29")
+        press("<ENTER>")
+        assertContains(text, "Ticket of agent-29")
+
+        press("<ESCAPE>")
+        assertContains(text, "\u203A agent-29", message = "the first one closes the box")
+        press("<ESCAPE>")
+        assertContains(text, "Emulators and simulators")
+        assertContains(text, "enter Full screen")
+        press("<ESCAPE>s")
+        assertEquals(listOf<Action>(Action.OutOfService("android:Pixel")), actions)
+    }
+
+    @Test
+    fun `the arrows go from the cards to the panels and back`() {
+        show(free("a"), free("b"))
+        press("<DOWN>")
+        assertContains(text, "enter Actions")
+        press("<DOWN><RIGHT><ENTER>")
+        assertContains(text, "Nothing has happened yet.")
+        assertFalse("Nobody waits for a device." in text)
+        press("<ESCAPE><LEFT><ENTER>")
+        assertContains(text, "Nobody waits for a device.")
+        assertFalse("Nothing has happened yet." in text)
+        press("<TAB>")
+        assertContains(text, "Nothing has happened yet.")
+        press("<ESCAPE><UP>s")
+        assertEquals(listOf<Action>(Action.OutOfService("android:b")), actions)
+
+        press("p<DOWN>s")
+        assertEquals(2, actions.size, "hidden panels stay hidden")
+    }
+
+    @Test
     fun `events have the time and the device, and older ones stay on the screen`() {
-        val events = List(30) { Event(NOW - it, "idle_expired", "android:Pixel", 7, owner = "agent-$it") }
+        val events = List(60) { Event(NOW - it, "idle_expired", "android:Pixel", 7, owner = "agent-$it") }
         show(free(), events = events)
         assertContains(text, "03:46:40  idle expired")
         assertContains(text, "Pixel  agent-0")
 
-        press("<BACK_TAB><PAGE_DOWN><DOWN>")
+        ui.resize(80, 20)
+        press("<BACK_TAB><ENTER>")
+        ui.draw()
+        press(" <DOWN>")
         val before = text.lines().first { "agent-" in it }
         show(free(), events = listOf(Event(NOW, "granted", "android:Pixel")) + events)
 
         assertEquals(before, text.lines().first { "agent-" in it })
+        assertContains(text, "1970-01-02 03:46")
         assertContains(text, "newer")
+        assertContains(text, "\u2193 more")
         press("<END>")
-        assertContains(text, "agent-29")
+        assertContains(text, "agent-59")
+        assertFalse("more" in text)
+        press("b")
+        assertFalse("agent-59" in text)
+        press("<ESCAPE><ENTER>")
+        assertContains(text, "granted", message = "it starts with the newest again")
+    }
+
+    @Test
+    fun `the full screen shows the whole text of an event and scrolls by line`() {
+        val command = (1..200).joinToString(" ") { "word-$it" }
+        for (width in listOf(40, 100)) {
+            ui.resize(width, 20)
+            show(free(), events = listOf(Event(NOW, "exec", owner = "one", detail = command), Event(NOW, "granted", owner = "two")))
+            press("<BACK_TAB><ENTER>")
+            val seen = mutableListOf(text)
+            repeat(100) { press("<DOWN>"); seen += text }
+            (1..200).forEach { word -> assertTrue(seen.any { Regex("word-$word\\b") in it }, "word-$word at $width") }
+            assertContains(text, "two")
+            repeat(100) { press("<UP>") }
+            assertEquals(seen.first(), text)
+            press("<ESCAPE><ESCAPE>")
+        }
+    }
+
+    @Test
+    fun `older events are read while the person scrolls`() {
+        fun events(count: Int) = List(count) { Event(NOW - it, "exec", owner = "agent-$it") }
+        show(free(), events = events(200))
+        repeat(3) { ui.draw() }
+        assertEquals(200, ui.wantedEvents)
+
+        press("<BACK_TAB><ENTER>")
+        repeat(3) { ui.draw() }
+        assertEquals(1_200, ui.wantedEvents)
+        show(free(), events = events(1_200))
+        ui.draw()
+        assertEquals(1_200, ui.wantedEvents, "enough for now")
+        press("<END>")
+        val before = text.lines().first { "agent-" in it }
+        assertEquals(2_200, ui.wantedEvents)
+        show(free(), events = events(1_300))
+        assertEquals(before, text.lines().first { "agent-" in it })
+        press("<END>")
+        ui.draw()
+        assertEquals(2_200, ui.wantedEvents, "there are no more")
+
+        press("<ESCAPE>")
+        assertEquals(200, ui.wantedEvents)
     }
 
     @Test
@@ -398,7 +498,7 @@ class UiTest {
 
     @Test
     fun `every key has one meaning`() {
-        val taken = "hjklpoq?+-=".toList() + CardAction.entries.map { it.key }
+        val taken = "hjklpoqb?+-= ".toList() + CardAction.entries.map { it.key }
 
         assertEquals(taken.distinct(), taken)
     }
@@ -424,7 +524,7 @@ class UiTest {
         press("<ENTER>crjk<TAB>c<ENTER>")
 
         ui.show(DeskState(Board(emptyList(), emptyList(), emptyList()), NOW, List(8) { "adb: cannot read number $it" }))
-        press("<ESCAPE><ENTER>crjk")
+        press("<ESCAPE><ESCAPE><ENTER>crjk")
         listOf("number 1", "6 more warnings", "0 free, 0 in use, nobody waits", "No devices yet.", "Nobody waits for a device.", "Nothing has happened yet.").forEach { assertContains(text, it) }
         assertEquals(emptyList(), actions)
     }
@@ -439,7 +539,7 @@ class UiTest {
         )
         val queue = List(5) { ticket(it + 1L, long) }
         val events = List(9) { Event(NOW, "exec", owner = long, detail = long) }
-        for (keys in listOf("", "<ENTER>", "v", "c", "?", "o", "<TAB>", "<TAB><ENTER>", "<TAB><TAB>", "p", "request")) {
+        for (keys in listOf("", "<ENTER>", "v", "c", "?", "o", "<TAB>", "<TAB><ENTER>", "<TAB><ENTER><ENTER>", "<TAB><TAB>", "<TAB><TAB><ENTER><DOWN>", "p", "request")) {
             for (width in listOf(1, 20, 30, 31, 45, 79, 80, 92, 200)) for (height in listOf(1, 7, 8, 9, 12, 15, 24, 60)) {
                 ui.resize(width, height)
                 val request = Request(8, width * 1_000L + height, long, long, NOW).takeIf { keys == "request" }
@@ -448,7 +548,7 @@ class UiTest {
                 val lines = "${ui.draw()}".lines()
                 assertEquals(height, lines.size)
                 assertTrue(lines.all { widthOfText(it) <= width }, "$keys $width $height")
-                press("<ESCAPE><ESCAPE>")
+                press("<ESCAPE><ESCAPE><ESCAPE>")
                 if (keys == "p") press("p")
             }
         }
