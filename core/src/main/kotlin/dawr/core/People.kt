@@ -3,12 +3,13 @@ package dawr.core
 import kotlinx.serialization.json.Json
 import java.sql.Connection
 
-// The actions of the person at the computer. Only the app calls them, so an agent has no way to use them.
+// The actions of the person at the computer. Only the app and `dawr ui` call them, and agents may use neither.
 
 /** The device, lease or ticket has changed since the person saw it. */
 class ActionRefusedException(message: String) : Exception(message)
 
-private const val BY_PERSON = "by a person in the app"
+/** An agent reads this when a person ended its lease or its ticket. [place] is where they did it. */
+private fun byPerson(place: String) = "by a person in $place"
 
 /** Gives a free device to a [person], until they release it or for [lengthSecs]. The queue goes first, as it does for agents. */
 fun Ledger.claimAsPerson(deviceId: String, person: String, purpose: String?, lengthSecs: Long?, answered: Set<String>, now: Long): Lease {
@@ -46,10 +47,10 @@ fun Ledger.queueAsPerson(deviceId: String, person: String, purpose: String?, ans
 }
 
 /** A running command may finish. The device is free after that. */
-fun Ledger.releaseAsPerson(leaseId: Long, now: Long) = ending(leaseId, now) { db, lease ->
+fun Ledger.releaseAsPerson(leaseId: Long, now: Long, place: String = "the app") = ending(leaseId, now) { db, lease ->
     if (lease.ending) refuse("Lease $leaseId is already ending.")
     if (lease.ofPerson) sayYes(db, leaseId)
-    end(db, lease, "released", now, BY_PERSON.takeUnless { lease.ofPerson })
+    end(db, lease, "released", now, byPerson(place).takeUnless { lease.ofPerson })
 }
 
 /** A running command stops, and `dawr exec` shows [message]. The device stays held until then. */
@@ -97,7 +98,7 @@ fun Ledger.restore(deviceId: String, now: Long) = write { db ->
     changeState(db, device, if (device.kind.addedByHand) DeviceState.ONLINE else DeviceState.OFFLINE, now)
 }
 
-fun Ledger.cancelAsPerson(ticketId: Long, now: Long) = write { db -> cancel(db, waitingTicket(db, ticketId), BY_PERSON, now) }
+fun Ledger.cancelAsPerson(ticketId: Long, now: Long, place: String = "the app") = write { db -> cancel(db, waitingTicket(db, ticketId), byPerson(place), now) }
 
 /** The event that tells which tickets a person moved. */
 internal const val MOVED_TO_FRONT = "moved_to_front"
@@ -113,7 +114,7 @@ private fun putInFront(db: Connection, ticketId: Long) =
 
 private fun enqueuePerson(db: Connection, deviceId: String, person: String, purpose: String?, now: Long): Ticket {
     val want = Json.encodeToString(Want(device = deviceId))
-    // Nobody gets the secret, so only the app can use the ticket.
+    // Nobody gets the secret, so no command can use the ticket.
     val ticket = db.query(
         """
         INSERT INTO tickets(owner, owner_kind, purpose, want, created_at, token_hash, status)
@@ -123,6 +124,12 @@ private fun enqueuePerson(db: Connection, deviceId: String, person: String, purp
     ).single()
     db.record(Event(now, "queued", ticketId = ticket.id, owner = person, detail = purpose))
     return ticket
+}
+
+/** Shows in the event log that [person] did something in `dawr ui`. The action itself has its own event. */
+fun Ledger.noteUseOfTerminal(action: String, person: String, deviceId: String?, leaseId: Long?, ticketId: Long?, now: Long) = write { db ->
+    val device = deviceId ?: leaseId?.let { id -> db.query("SELECT device_id FROM leases WHERE id = ?", id) { it.getString("device_id") }.firstOrNull() }
+    db.record(Event(now, "used_dawr_ui", device, leaseId, ticketId, person, action))
 }
 
 internal fun ticketOfPerson(db: Connection, deviceId: String) =

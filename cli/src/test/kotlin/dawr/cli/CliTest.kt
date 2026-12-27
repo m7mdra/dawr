@@ -183,6 +183,18 @@ class CliTest {
     }
 
     @Test
+    fun `the app in a terminal does not start for an agent`() {
+        for (variable in agentVariables) {
+            env = mapOf(variable to "1")
+            val run = dawr("ui")
+
+            assertEquals(64, run.code)
+            assertContains(run.err, "`dawr ui` is for people, and an agent opened this shell: $variable is set.")
+            assertEquals(0, dawr("ui", "--help").code)
+        }
+    }
+
+    @Test
     fun `a ledger that cannot be opened gives one line and no stack trace`() {
         dawr("status")
         sql("PRAGMA user_version = 999")

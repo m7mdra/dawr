@@ -43,6 +43,7 @@ class Cli(
             RequestsCommand(::openLedger, clock, timing.pause, out),
             DeclineCommand(::openLedger, clock, out),
             AddCommand(::openLedger, clock, out),
+            UiCommand(env, home, providers, clock, out),
             GuardCommand(env, out, err),
             HookConfigCommand(out),
         )

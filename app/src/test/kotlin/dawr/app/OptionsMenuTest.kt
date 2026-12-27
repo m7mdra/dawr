@@ -9,6 +9,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dawr.core.DawrHome
 import dawr.core.LoginItem
+import dawr.desk.CommandLink
+import dawr.desk.Release
+import dawr.desk.Updates
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
@@ -88,5 +91,15 @@ class OptionsMenuTest {
         setContent { DeskTheme { OptionsMenu(null, null, updates, {}, {}) } }
         onNodeWithText("Options").performClick()
         listOf("Open at login (installed app only)", "Install the dawr command (installed app only)").forEach { onNodeWithText(it).assertIsNotEnabled() }
+    }
+
+    @Test
+    fun `the button of an update names the version and opens its page`() = runComposeUiTest {
+        val opened = mutableListOf<String>()
+        setContent { DeskTheme { UpdateButton(Release("0.10.0", "https://example.org/v0.10.0"), opened::add) } }
+
+        onNodeWithText("Dawr 0.10.0 is available").performClick()
+
+        assertEquals(listOf("https://example.org/v0.10.0"), opened)
     }
 }

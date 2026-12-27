@@ -1,6 +1,6 @@
 # Dawr
 
-Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger.
+Dawr (دور, "turn") lets coding agents take turns on test devices, so two agents never use the same device at once. It is a command-line tool and a small desktop app over one SQLite ledger. If you want no window, the app also runs in a terminal.
 
 Agents can claim a device, wait for one in a queue, run commands on it and give it back. In the desktop app you see who has what, and you can step in.
 
@@ -92,11 +92,12 @@ sh app/build/release/install.sh --from app/build/release
 | `dawr requests LEASE` | Shows who asks for the device of the lease, and why |
 | `dawr decline LEASE "MESSAGE"` | Says no to that request |
 | `dawr add ID --kind desktop --name N` | Registers a computer, such as this one |
+| `dawr ui` | Shows the app in a terminal. It is for people, and [agents must not run it](#in-a-terminal) |
 | `dawr hook-config` | Prints the Claude Code settings that install the guard |
 | `dawr guard` | Checks one command for that hook |
 | `dawr --version` | Prints the version |
 
-`--json` works on all except `exec`, `guard` and `hook-config`.
+`--json` works on all except `exec`, `ui`, `guard` and `hook-config`.
 
 ## Leases
 
@@ -249,6 +250,7 @@ tasks directly.
 4. If somebody asks for your device, answer: dawr release <lease>, or
    dawr decline <lease> "<why, or when it is free>"
    To ask for a device that is held: dawr claim ... --queue --ask "<reason>"
+Never run `dawr ui`. It is for people, and it can take devices away from others.
 If a command is denied, you do not hold a lease. Claim one. Do not work around it.
 ```
 
@@ -256,7 +258,7 @@ If a command is denied, you do not hold a lease. Claim one. Do not work around i
 
 `dawr guard` is a `PreToolUse` hook. It blocks device commands that do not go through `dawr exec`, and tools of the MCP servers below without a lease, and tells the agent what to run. `dawr hook-config` prints the settings for `~/.claude/settings.json`, or for `.claude/settings.json` in one project. If that file has hooks already, add the entries to them.
 
-Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and `dawr add`.
+Questions such as `adb devices` pass, and so do builds that need no device. The guard also blocks commands that name the `.dawr` folder or set `DAWR_HOME`, and those that are for people: `dawr add` and `dawr ui`.
 
 - It reads the command, not the scripts that it starts. Run a script that uses a device with `dawr exec`. It looks behind `npx`, `mise exec`, `bundle exec`, `uv run` and similar tools. It does see a device command in the arguments of a script, as in `accept.sh adb install app.apk`. Of the scripts in `package.json` it knows only `android`, `ios` and `start`.
 - `expo start` passes, because it only starts the dev server. The guard does not see the `a` and `i` keys in it, so do not press them there.
@@ -298,7 +300,7 @@ Drag the gaps around the queue and the events to change their size, or hide both
 
 While the app runs, it ends idle leases and hands free devices to the queue, so nothing waits for the next `dawr` command. The CLI works the same without it.
 
-These actions exist only in the app. An agent has no command for them.
+These actions exist only in the app and in [`dawr ui`](#in-a-terminal), which agents must not run.
 
 | Action | What it does |
 | --- | --- |
@@ -315,7 +317,26 @@ macOS asks only once whether Dawr may show notifications, at its first start. If
 
 A command that runs longer than 2 hours is marked on its card. An installed app can open at login, under Options.
 
-At its start and then once a day, the app asks GitHub for the newest release of Dawr. When there is a newer version, the window and the menu of the tray icon show it, and a click opens its page. The app installs nothing. "Do not look for updates" under Options turns this off. The app uses the internet for nothing else.
+At its start and then once a day, the app asks GitHub for the newest release of Dawr. `dawr ui` does the same. When there is a newer version, the window and the menu of the tray icon show it, and a click opens its page. The app installs nothing. "Do not look for updates" under Options turns this off. The app uses the internet for nothing else.
+
+### In a terminal
+
+`dawr ui` shows the app in a terminal, for people who want no window or who are connected over SSH. It has the same cards, queue, events, actions and options.
+
+| Key | What it does |
+| --- | --- |
+| Arrows, or `h` `j` `k` `l` | Moves between the cards, the tickets or the events |
+| Enter | Lists what you can do with the card or the ticket |
+| The letter in front of an action | Does it. Claim asks for how long, and Revoke, Take over and Decline ask for a message |
+| Tab | Goes from the cards to the queue, to the events and back |
+| `p`, `+`, `-` | Hides the queue and the events, or changes their height |
+| `o`, `?`, `q` | Options, the list of keys, and quit |
+
+When an agent asks for your device, the terminal rings its bell and a box opens. `y` gives the device back and `n` declines with a message. Esc is a no without one. While you type somewhere else, the box waits.
+
+`dawr ui` also ends idle leases and serves the queue as long as it runs. You can use it next to the app.
+
+Agents must never run it, because it can take a device away from another agent. Put the [rule](#rule) into your instructions. The guard blocks `dawr ui` too, and it does not start without a terminal or in a shell that Claude Code, Codex, Gemini CLI, Cursor, Copilot CLI, OpenCode, Auggie or Antigravity opened. The event log shows each action as `used dawr ui`. An agent that hides itself could still get in, since it runs with your user account.
 
 ### The command in the app
 
@@ -342,6 +363,8 @@ A device that is no longer found is `offline`. An AVD has no OS until it has run
 | Module | Holds |
 | --- | --- |
 | `core` | Ledger, schema and platform interfaces. It has no UI code |
+| `desk` | What the app and `dawr ui` share: the state, the actions of a person, the texts and the options |
+| `tui` | The terminal screen of `dawr ui`, as a library |
 | `cli` | The `dawr` command |
 | `app` | The Compose Desktop app |
 

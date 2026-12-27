@@ -1,6 +1,5 @@
-package dawr.app
+package dawr.desk
 
-import androidx.compose.runtime.Composable
 import dawr.core.DawrHome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -78,6 +77,3 @@ class Updates(private val current: String, private val home: DawrHome, private v
 }
 
 fun Release.notice() = "Dawr $version is available"
-
-@Composable
-fun UpdateButton(release: Release, open: (String) -> Unit) = SmallButton(release.notice(), colors.person) { open(release.page) }

@@ -1,4 +1,4 @@
-package dawr.app
+package dawr.desk
 
 import dawr.core.Board
 import dawr.core.Card

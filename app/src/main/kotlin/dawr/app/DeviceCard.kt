@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,9 +30,19 @@ import androidx.compose.ui.unit.dp
 import dawr.core.Card
 import dawr.core.DeviceState
 import dawr.core.Lease
-import dawr.core.Request
-
-private val lengths = listOf("Until I release it" to null, "For 30 minutes" to 1_800L, "For 1 hour" to 3_600L, "For 2 hours" to 7_200L, "For 4 hours" to 14_400L)
+import dawr.desk.Action
+import dawr.desk.CardAction
+import dawr.desk.Question
+import dawr.desk.actions
+import dawr.desk.claimLengths
+import dawr.desk.describe
+import dawr.desk.isFree
+import dawr.desk.perform
+import dawr.desk.question
+import dawr.desk.runsLong
+import dawr.desk.stateText
+import dawr.desk.timeText
+import dawr.desk.underWay
 
 /** A free device needs less room. [waiting] is true when the person has a ticket for this device, [claiming] while a claim of theirs runs. */
 @Composable
@@ -94,37 +105,33 @@ private fun Holder(card: Card, lease: Lease, now: Long) {
 
 @Composable
 private fun Actions(card: Card, waiting: Boolean, claiming: Boolean, onAction: (Action) -> Unit) {
-    val device = card.device
-    val lease = card.lease
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        when {
-            lease == null && device.state == DeviceState.OUT_OF_SERVICE -> SmallButton("Restore") { onAction(Action.Restore(device.id)) }
-            lease == null -> {
-                if (claiming) Text("Claiming", color = colors.person, style = Type.small) else if (card.isFree) ClaimButton { onAction(Action.Claim(device.id, it)) }
-                SmallButton("Out of service") { onAction(Action.OutOfService(device.id)) }
-            }
-            card.request != null && lease.ofPerson -> {
-                SmallButton("Give it back", colors.free) { onAction(Action.Release(lease.id)) }
-                DeclineButton(card, checkNotNull(card.request)) { onAction(Action.Decline(lease.id, it)) }
-            }
-            lease.ofPerson -> SmallButton("Release") { onAction(Action.Release(lease.id)) }
-            else -> {
-                if (waiting) Text("You wait for it", color = colors.person, style = Type.small) else SmallButton("Queue") { onAction(Action.Queue(device.id)) }
-                if (!lease.ending) SmallButton("Release") { onAction(Action.Release(lease.id)) }
-                StopButton("Revoke", card, lease) { onAction(Action.Revoke(lease.id, it)) }
-                StopButton("Take over", card, lease) { onAction(Action.TakeOver(lease.id, it)) }
+        card.underWay(waiting, claiming)?.let { Text(it, color = colors.person, style = Type.small) }
+        card.actions(waiting, claiming).forEach { action ->
+            key(action) {
+                val color = when (action) {
+                    CardAction.CLAIM, CardAction.GIVE_BACK -> colors.free
+                    CardAction.REVOKE, CardAction.TAKE_OVER -> colors.warning
+                    else -> colors.ink
+                }
+                val question = card.question(action)
+                when {
+                    action == CardAction.CLAIM -> ClaimButton(color) { onAction(card.perform(action, lengthSecs = it)) }
+                    question != null -> AskingButton(action, card, question, color) { onAction(card.perform(action, it)) }
+                    else -> SmallButton(action.label, color) { onAction(card.perform(action)) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ClaimButton(onClaim: (Long?) -> Unit) {
+private fun ClaimButton(color: Color, onClaim: (Long?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SmallButton("Claim", colors.free) { open = true }
+        SmallButton(CardAction.CLAIM.label, color) { open = true }
         DropdownMenu(open, { open = false }) {
-            lengths.forEach { (text, secs) ->
+            claimLengths.forEach { (text, secs) ->
                 DropdownMenuItem({ Text(text, style = Type.body) }, { open = false; onClaim(secs) }, Modifier.height(32.dp))
             }
         }
@@ -132,27 +139,13 @@ private fun ClaimButton(onClaim: (Long?) -> Unit) {
 }
 
 @Composable
-private fun DeclineButton(card: Card, request: Request, onConfirm: (String) -> Unit) {
-    var asking by remember(request) { mutableStateOf(false) }
-    SmallButton("Decline") { asking = true }
+private fun AskingButton(action: CardAction, card: Card, question: Question, color: Color, onConfirm: (String?) -> Unit) {
+    // The question is about this lease or this request. The next one starts without it.
+    var asking by remember(card.lease?.id, card.request?.ticketId.takeIf { action == CardAction.DECLINE }) { mutableStateOf(false) }
+    SmallButton(action.label, color) { asking = true }
     if (!asking) return
-    val text = "${request.owner} asks: ${request.reason}"
-    ReasonDialog("Keep ${card.device.name}?", text, "Decline", "Message, which the agent sees", required = true, { asking = false }) { message ->
+    ReasonDialog(question.title, question.text, action.label, question.field, question.required, { asking = false }) { answer ->
         asking = false
-        message?.let(onConfirm)
-    }
-}
-
-@Composable
-private fun StopButton(text: String, card: Card, lease: Lease, onConfirm: (String?) -> Unit) {
-    // The question is about this lease. The next one on the device starts without it.
-    var asking by remember(lease.id) { mutableStateOf(false) }
-    SmallButton(text, colors.warning) { asking = true }
-    if (!asking) return
-    val command = if (card.runningSince != null) " It stops the command that ${lease.owner} runs now." else ""
-    val outcome = if (text == "Revoke") "This ends lease ${lease.id}." else "This ends lease ${lease.id} and gives ${card.device.name} to you, before anyone who waits."
-    ReasonDialog("$text ${card.device.name}?", outcome + command, text, "Reason, which the agent sees", required = false, { asking = false }) { reason ->
-        asking = false
-        onConfirm(reason)
+        if (answer != null || !question.required) onConfirm(answer)
     }
 }

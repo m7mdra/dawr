@@ -1,6 +1,7 @@
 package dawr.app
 
 import androidx.compose.ui.window.TrayState
+import dawr.desk.News
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking

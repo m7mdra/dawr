@@ -1,10 +1,11 @@
-package dawr.app
+package dawr.desk
 
 import dawr.core.LoginItem
 import java.nio.file.Path
 import kotlin.io.path.Path
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.deleteIfExists
+import kotlin.io.path.isExecutable
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 
@@ -20,9 +21,13 @@ class FileLoginItem(private val file: Path, private val text: String) : LoginIte
     }
 }
 
+/** The program of the app that this process belongs to, or null. The `dawr` command of an installed app runs on the [runtime] of the app. */
+fun installedApp(runtime: Path = Path(System.getProperty("java.home"))): String? = System.getProperty("jpackage.app-path")
+    ?: listOf("../../../MacOS/Dawr", "../../bin/Dawr").map { runtime.resolve(it).normalize() }.firstOrNull { it.isExecutable() }?.toString()
+
 /** Null when this process is not an installed [app], or one that goes away, because then there is nothing to start. */
 fun loginItem(
-    app: String? = System.getProperty("jpackage.app-path"),
+    app: String? = installedApp(),
     system: String = System.getProperty("os.name"),
     env: Map<String, String> = System.getenv(),
     userHome: Path = Path(System.getProperty("user.home")),

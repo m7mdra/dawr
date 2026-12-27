@@ -1,8 +1,10 @@
-package dawr.app
+package dawr.desk
 
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
+import kotlin.io.path.createFile
+import kotlin.io.path.createParentDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.readText
 import kotlin.test.Test
@@ -57,4 +59,17 @@ class LoginItemsTest {
 
     @Test
     fun `only an installed app can open at login`() = assertNull(loginItem(null, "Mac OS X", emptyMap(), home))
+
+    @Test
+    fun `the command of an installed app finds its app`() {
+        val mac = home.resolve("Dawr.app/Contents")
+        val linux = home.resolve("opt/dawr")
+        for (program in listOf(mac.resolve("MacOS/Dawr"), linux.resolve("bin/Dawr"))) {
+            program.createParentDirectories().createFile().toFile().setExecutable(true)
+        }
+
+        assertEquals("$mac/MacOS/Dawr", installedApp(mac.resolve("runtime/Contents/Home")))
+        assertEquals("$linux/bin/Dawr", installedApp(linux.resolve("lib/runtime")))
+        assertNull(installedApp(home.resolve("jdk")))
+    }
 }

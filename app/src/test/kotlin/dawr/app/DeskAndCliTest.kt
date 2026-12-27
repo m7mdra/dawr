@@ -6,6 +6,8 @@ import dawr.core.DeviceProvider
 import dawr.core.DeviceState
 import dawr.core.Discovery
 import dawr.core.FoundDevice
+import dawr.desk.Action
+import dawr.desk.Desk
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir

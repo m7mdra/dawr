@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":tui"))
     implementation(libs.clikt) {
         // The terminal library brings three ways to ask for the window size. This Java needs only the one without native code.
         exclude("net.java.dev.jna")

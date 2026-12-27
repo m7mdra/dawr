@@ -59,6 +59,14 @@ class AcceptanceTest {
     }
 
     @Test
+    fun `the app in a terminal needs a terminal`() {
+        val (code, output) = start("ui", env = agentVariables.associateWith { "" }).finish()
+
+        assertEquals(64, code, output)
+        assertContains(output, "`dawr ui` needs a terminal that it can draw in.")
+    }
+
+    @Test
     fun `the launcher runs on its own Java, whatever JAVA_HOME says`() {
         val old = Files.createDirectories(temp.resolve("old/bin"))
         fake(old, "java", "exit 99")

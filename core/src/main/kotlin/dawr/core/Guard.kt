@@ -14,6 +14,12 @@ fun denial(command: String): String? {
 }
 
 private val ledgerFolder = Regex("(?<![\\w.-])\\.dawr(?![\\w.-])")
+
+/** The commands that only a person may use, with what an agent does instead. */
+private val forPeople = mapOf(
+    "add" to "`dawr add` is for people. Ask your user to register the device.",
+    "ui" to "`dawr ui` is for people. To get a device that somebody holds, use `dawr claim --device NAME --queue --ask \"REASON\"`.",
+)
 private val questions = setOf("--version", "-version", "version", "--help", "-help", "-h", "help")
 
 private fun denial(call: ToolCall): String? {
@@ -23,7 +29,7 @@ private fun denial(call: ToolCall): String? {
     }
     if (tool == null || call.args.size == 1 && call.args.single() in questions) return null
     cutsOffEveryone(call)?.let { return it }
-    if (tool == "dawr") return "`dawr add` is for people. Ask your user to register the device.".takeIf { firstWord(call.args) == "add" && "--help" !in call.args }
+    if (tool == "dawr") return forPeople[firstWord(call.args)]?.takeIf { "--help" !in call.args }
     val run = appRun(call)
     return when {
         run?.canName == false -> cannotName(call, run)

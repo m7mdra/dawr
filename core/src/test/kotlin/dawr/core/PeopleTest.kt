@@ -294,6 +294,29 @@ class PeopleTest {
     }
 
     @Test
+    fun `an agent reads where a person ended its lease or its ticket`() = withLedger { ledger ->
+        ledger.phone()
+        val key = ledger.hold()
+        ledger.command(key.id)
+        ledger.releaseAsPerson(1, 100, "dawr ui")
+
+        assertEquals("Lease 1 is ending: released, by a person in dawr ui.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, 100) }.message)
+    }
+
+    @Test
+    fun `the event log shows what was done in a terminal`() = withLedger { ledger ->
+        ledger.phone()
+        ledger.hold()
+
+        ledger.noteUseOfTerminal("take over", "Sam", null, 1, null, 100)
+        assertEquals(Event(100, "used_dawr_ui", "android:one", 1, owner = "Sam", detail = "take over"), ledger.lastEvent())
+        ledger.noteUseOfTerminal("claim", "Sam", "android:one", null, null, 100)
+        assertEquals(Event(100, "used_dawr_ui", "android:one", owner = "Sam", detail = "claim"), ledger.lastEvent())
+        ledger.noteUseOfTerminal("front", "Sam", null, null, 4, 100)
+        assertEquals(Event(100, "used_dawr_ui", ticketId = 4, owner = "Sam", detail = "front"), ledger.lastEvent())
+    }
+
+    @Test
     fun `the board shows each device with its lease and last command`() = withLedger { ledger ->
         ledger.phone()
         ledger.phone("two")

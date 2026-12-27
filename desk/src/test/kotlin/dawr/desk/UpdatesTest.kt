@@ -1,11 +1,5 @@
-@file:OptIn(ExperimentalTestApi::class)
+package dawr.desk
 
-package dawr.app
-
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import com.sun.net.httpserver.HttpServer
 import dawr.core.DawrHome
 import org.junit.jupiter.api.AfterEach
@@ -129,15 +123,5 @@ class UpdatesTest {
         updates.checkWhenDue()
         assertEquals("1.0", updates.release.value?.version)
         assertTrue(updates().isEnabled())
-    }
-
-    @Test
-    fun `the button names the version and opens its page`() = runComposeUiTest {
-        val opened = mutableListOf<String>()
-        setContent { DeskTheme { UpdateButton(Release("0.10.0", "https://example.org/v0.10.0"), opened::add) } }
-
-        onNodeWithText("Dawr 0.10.0 is available").performClick()
-
-        assertEquals(listOf("https://example.org/v0.10.0"), opened)
     }
 }
