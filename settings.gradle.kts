@@ -18,4 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "dawr"
-include("core", "cli", "app")
+include("core", "desk", "tui", "cli", "app")

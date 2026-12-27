@@ -2,6 +2,7 @@ package dawr.app
 
 import androidx.compose.ui.window.Notification
 import androidx.compose.ui.window.TrayState
+import dawr.desk.News
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 

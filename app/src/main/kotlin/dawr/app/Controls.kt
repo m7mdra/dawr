@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dawr.core.MAX_REQUEST_TEXT
+import dawr.desk.Release
+import dawr.desk.notice
 
 @Composable
 fun SmallButton(text: String, color: Color = colors.ink, enabled: Boolean = true, onClick: () -> Unit) {
@@ -63,3 +65,6 @@ fun ReasonDialog(title: String, text: String, confirm: String, label: String, re
         shape = RoundedCornerShape(12.dp),
     )
 }
+
+@Composable
+fun UpdateButton(release: Release, open: (String) -> Unit) = SmallButton(release.notice(), colors.person) { open(release.page) }

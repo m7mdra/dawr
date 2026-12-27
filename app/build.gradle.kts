@@ -25,7 +25,7 @@ val cli: Configuration by configurations.creating {
 
 dependencies {
     cli(project(":cli"))
-    implementation(project(":core"))
+    implementation(project(":desk"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
 

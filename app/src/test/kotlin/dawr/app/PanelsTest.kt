@@ -23,6 +23,7 @@ import dawr.core.Card
 import dawr.core.Device
 import dawr.core.DeviceKind
 import dawr.core.DeviceState
+import dawr.desk.DeskState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

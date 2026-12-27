@@ -34,6 +34,14 @@ import dawr.core.Board
 import dawr.core.Event
 import dawr.core.Ticket
 import dawr.core.duration
+import dawr.desk.Action
+import dawr.desk.DeskState
+import dawr.desk.Section
+import dawr.desk.describe
+import dawr.desk.personWaitsFor
+import dawr.desk.sections
+import dawr.desk.summary
+import dawr.desk.typeText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -78,11 +86,10 @@ private fun NoDevices() = Box(Modifier.fillMaxSize(), Alignment.Center) {
 
 @Composable
 private fun Cards(board: Board, state: DeskState, onAction: (Action) -> Unit) {
-    val waitsFor = board.queue.filter { it.ownerKind == "human" }.map { it.wants.device }
     LazyVerticalGrid(GridCells.Adaptive(320.dp), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         board.sections().forEach { section ->
             item(section.title, span = { GridItemSpan(maxLineSpan) }) { SectionTitle(section) }
-            items(section.cards, key = { it.device.id }) { DeviceCard(it, state.now, it.device.id in waitsFor, it.device.id in state.claiming, onAction) }
+            items(section.cards, key = { it.device.id }) { DeviceCard(it, state.now, board.personWaitsFor(it), it.device.id in state.claiming, onAction) }
         }
     }
 }

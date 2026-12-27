@@ -466,6 +466,7 @@ class GuardTest {
             "./gradlew connectedCheck --dry-run",
             "./gradlew -m installDebug",
             "dawr add --help",
+            "dawr ui --help",
             "flutter run -dchrome",
         ) { command -> assertNull(denial(command)) }
     }
@@ -585,6 +586,11 @@ class GuardTest {
         assertContains(assertNotNull(denial("dawr add mac --kind desktop --name mac")), "dawr add")
         assertNotNull(denial("bash -c '/opt/bin/dawr add mac'"))
     }
+
+    @Test
+    fun `the app in a terminal is for people`() = check(
+        "dawr ui", "/opt/bin/dawr ui", "bash -c 'dawr ui'", "env -u CLAUDECODE dawr ui", "script -q /dev/null dawr ui", "nohup dawr ui &", "sleep 1; dawr ui",
+    ) { command -> assertContains(assertNotNull(denial(command)), "`dawr ui` is for people.") }
 
     @Test
     fun `a shell reads the same words from the advice`() {

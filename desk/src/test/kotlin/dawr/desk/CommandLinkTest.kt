@@ -1,4 +1,4 @@
-package dawr.app
+package dawr.desk
 
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS

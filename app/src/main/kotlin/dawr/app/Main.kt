@@ -27,6 +27,15 @@ import dawr.core.DawrHome
 import dawr.core.LoginItem
 import dawr.core.dawrVersion
 import dawr.core.discovery.deviceProviders
+import dawr.desk.Action
+import dawr.desk.BACKGROUND
+import dawr.desk.CommandLink
+import dawr.desk.Desk
+import dawr.desk.Updates
+import dawr.desk.commandLink
+import dawr.desk.loginItem
+import dawr.desk.notice
+import dawr.desk.summary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.awt.Desktop

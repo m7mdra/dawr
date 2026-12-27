@@ -1,4 +1,4 @@
-package dawr.app
+package dawr.desk
 
 import dawr.core.Ask
 import dawr.core.ClaimRequest
@@ -17,10 +17,10 @@ import dawr.core.ProcessRef
 import dawr.core.Want
 import dawr.core.claim
 import dawr.core.endCommand
-import dawr.core.startCommand
-import dawr.core.status
 import dawr.core.reap
 import dawr.core.release
+import dawr.core.startCommand
+import dawr.core.status
 import kotlinx.coroutines.channels.Channel
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -69,7 +69,7 @@ class DeskTest {
         }
     }
 
-    private fun desk(phones: DeviceProvider = Phones("one")) = Desk(home, listOf(phones), clock, "Sam")
+    private fun desk(phones: DeviceProvider = Phones("one"), inTerminal: Boolean = false) = Desk(home, listOf(phones), clock, "Sam", inTerminal)
 
     private fun <T> ledger(block: (Ledger) -> T) = Ledger.open(home).use(block)
 
@@ -130,6 +130,21 @@ class DeskTest {
     private fun Desk.lease(): Lease? = assertNotNull(state.value.board).cards.single().lease
 
     private fun <T> Channel<T>.all() = generateSequence { tryReceive().getOrNull() }.toList()
+
+    @Test
+    fun `every action in a terminal leaves its own event, and one in the app does not`() {
+        val terminal = desk(inTerminal = true)
+        terminal.look()
+        terminal.perform(Action.Claim("android:one", null))
+        terminal.perform(Action.Release(1))
+        terminal.perform(Action.Release(1))
+        desk().apply { look() }.perform(Action.Claim("android:one", null))
+
+        val events = ledger { it.status().events }.filter { it.type == "used_dawr_ui" }
+        assertEquals(listOf("claim" to 1L, "release" to 1L), events.reversed().map { it.detail to it.leaseId })
+        assertTrue(events.all { it.owner == "Sam" && it.deviceId == "android:one" })
+        assertEquals(listOf("Lease 1 has ended."), terminal.refusals.all())
+    }
 
     @Test
     fun `shows what the ledger holds`() {

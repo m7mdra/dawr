@@ -27,6 +27,9 @@ import dawr.core.Board
 import dawr.core.Card
 import dawr.core.MAX_REQUEST_TEXT
 import dawr.core.Request
+import dawr.desk.Action
+import dawr.desk.asked
+import dawr.desk.noByClosing
 import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.Insets
@@ -38,23 +41,17 @@ import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import javax.swing.WindowConstants
 
-/** The first device of a person that somebody asks for. */
-fun Board.asked(): Card? = cards.firstOrNull { it.lease?.ofPerson == true && it.request != null }
-
 /** Opens above all other windows when somebody asks for a device of the person. A notification needs a permission that the person may have missed. */
 @Composable
 fun RequestWindow(board: Board?, onAction: (Action) -> Unit) {
     val card = board?.asked() ?: return
     val request = card.request ?: return
     key(request.ticketId) {
-        SwingWindow(visible = true, create = { requestWindow(request, card) { onAction(noByClosing(request)) } }, dispose = ComposeWindow::dispose) {
+        SwingWindow(visible = true, create = { requestWindow(request, card) { onAction(card.noByClosing()) } }, dispose = ComposeWindow::dispose) {
             DeskTheme { RequestPanel(card, request, onAction) }
         }
     }
 }
-
-/** The person answers with yes or no, so closing the window is a no. */
-internal fun noByClosing(request: Request) = Action.Decline(request.leaseId, "no reason given")
 
 private fun requestWindow(request: Request, card: Card, onClose: () -> Unit) = ComposeWindow().apply {
     title = "${request.owner} asks for ${card.device.name}"

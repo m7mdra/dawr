@@ -1,4 +1,4 @@
-package dawr.app
+package dawr.desk
 
 import dawr.core.ActionRefusedException
 import dawr.core.Board
@@ -62,8 +62,15 @@ sealed interface Action {
 
 data class News(val title: String, val text: String)
 
-/** Everything behind the window. Its functions block, so nobody calls them from the thread of the window. */
-class Desk(private val home: DawrHome, private val providers: List<DeviceProvider>, private val clock: Clock, private val person: String) {
+/** Everything behind the window of the app and behind `dawr ui`. Its functions block, so nobody calls them from the thread that draws. */
+class Desk(
+    private val home: DawrHome,
+    private val providers: List<DeviceProvider>,
+    private val clock: Clock,
+    private val person: String,
+    inTerminal: Boolean = false,
+) {
+    private val terminalUser = person.takeIf { inTerminal }
     private val current = MutableStateFlow(DeskState())
     val state: StateFlow<DeskState> = current.asStateFlow()
 
@@ -178,7 +185,7 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
 
     private fun perform(action: Action, answered: Set<String>) {
         try {
-            withLedger { perform(it, action, answered) }
+            withLedger { ledger -> perform(ledger, action, answered) }
         } catch (refused: ActionRefusedException) {
             refusals.trySend(checkNotNull(refused.message))
         } catch (failure: Exception) {
@@ -190,16 +197,16 @@ class Desk(private val home: DawrHome, private val providers: List<DeviceProvide
 
     private fun perform(ledger: Ledger, action: Action, answered: Set<String>) {
         when (action) {
-            is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now())
-            is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now())
-            is Action.Release -> ledger.releaseAsPerson(action.leaseId, now())
-            is Action.Decline -> ledger.declineAsPerson(action.leaseId, action.message, now())
-            is Action.Revoke -> ledger.revoke(action.leaseId, action.reason, now())
-            is Action.TakeOver -> ledger.takeOver(action.leaseId, person, action.reason, answered, now())
-            is Action.OutOfService -> ledger.takeOutOfService(action.deviceId, now())
-            is Action.Restore -> ledger.restore(action.deviceId, now())
-            is Action.Cancel -> ledger.cancelAsPerson(action.ticketId, now())
-            is Action.Front -> ledger.moveToFront(action.ticketId, now())
+            is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now(), terminalUser)
+            is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now(), terminalUser)
+            is Action.Release -> ledger.releaseAsPerson(action.leaseId, now(), terminalUser)
+            is Action.Decline -> ledger.declineAsPerson(action.leaseId, action.message, now(), terminalUser)
+            is Action.Revoke -> ledger.revoke(action.leaseId, action.reason, now(), terminalUser)
+            is Action.TakeOver -> ledger.takeOver(action.leaseId, person, action.reason, answered, now(), terminalUser)
+            is Action.OutOfService -> ledger.takeOutOfService(action.deviceId, now(), terminalUser)
+            is Action.Restore -> ledger.restore(action.deviceId, now(), terminalUser)
+            is Action.Cancel -> ledger.cancelAsPerson(action.ticketId, now(), terminalUser)
+            is Action.Front -> ledger.moveToFront(action.ticketId, now(), terminalUser)
         }
     }
 

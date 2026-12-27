@@ -10,6 +10,7 @@ import dawr.core.Ledger
 import dawr.core.grantQueue
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.DriverManager
 import java.time.Clock
@@ -180,6 +181,28 @@ class CliTest {
         assertEquals(0, run.code)
         assertContains(run.out, "status")
         assertEquals("", run.err)
+    }
+
+    @Test
+    fun `an argument that starts with an at sign is text`() {
+        val file = Files.writeString(home.resolve("words"), "status")
+
+        assertContains(dawr("@$file").err, "no such subcommand")
+        found = { Discovery(listOf(pixel)) }
+        assertEquals(0, dawr("note", claimed(), "@anna please look").code)
+        assertContains(dawr("status").out, "@anna please look")
+    }
+
+    @Test
+    fun `the app in a terminal does not start for an agent`() {
+        for (variable in agentVariables) {
+            env = mapOf(variable to "1")
+            val run = dawr("ui")
+
+            assertEquals(64, run.code)
+            assertContains(run.err, "`dawr ui` is for people, and an agent opened this shell: $variable is set.")
+            assertEquals(0, dawr("ui", "--help").code)
+        }
     }
 
     @Test

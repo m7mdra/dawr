@@ -35,6 +35,17 @@ import dawr.core.Request
 import dawr.core.Ticket
 import dawr.core.Want
 import dawr.core.WantedKind
+import dawr.desk.Action
+import dawr.desk.DeskState
+import dawr.desk.LONG_RUN_SECS
+import dawr.desk.actions
+import dawr.desk.asked
+import dawr.desk.byInterest
+import dawr.desk.describe
+import dawr.desk.noByClosing
+import dawr.desk.question
+import dawr.desk.stateText
+import dawr.desk.summary
 import java.awt.Dimension
 import java.awt.Insets
 import java.awt.Point
@@ -211,7 +222,8 @@ class DeskScreenTest {
     fun `the window of a request has everything that an answer needs`() = runComposeUiTest {
         val actions = mutableListOf<Action>()
         val request = Request(7, 3, "payments", "one short test", NOW - 5)
-        setContent { DeskTheme(inDark = false) { RequestPanel(Card(device(), lease("human"), null, null, request), request, actions::add) } }
+        val card = Card(device(), lease("human"), null, null, request)
+        setContent { DeskTheme(inDark = false) { RequestPanel(card, request, actions::add) } }
 
         onNodeWithText("payments asks for Pixel").assertIsDisplayed()
         onNodeWithText("one short test").assertIsDisplayed()
@@ -220,7 +232,7 @@ class DeskScreenTest {
         listOf("Decline", "Give it back").forEach { click(it) }
 
         assertEquals(listOf(Action.Decline(7, "ten more minutes"), Action.Release(7)), actions)
-        assertEquals(Action.Decline(7, "no reason given"), noByClosing(request))
+        assertEquals(Action.Decline(7, "no reason given"), card.noByClosing())
     }
 
     @Test
