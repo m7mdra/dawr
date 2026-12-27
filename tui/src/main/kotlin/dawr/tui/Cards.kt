@@ -78,7 +78,7 @@ internal class Cards {
         for ((section, sectionRows) in sections) {
             if (line > 0) line++
             val title = line
-            everything.put(0, line++, listOf(Span(section.title, Style.BOLD), Span("  ${section.summary()}", Style.MUTED)))
+            everything.put(1, line++, listOf(Span(section.title, Style.BOLD), Span("  ${section.summary()}", Style.MUTED)))
             for ((position, row) in sectionRows.withIndex()) {
                 val rowHeight = heights[number]
                 row.forEachIndexed { column, shown ->

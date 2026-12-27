@@ -8,7 +8,6 @@ import dawr.core.DeviceProvider
 import dawr.core.ExitCode
 import dawr.core.dawrVersion
 import dawr.desk.Desk
-import dawr.desk.Place
 import dawr.desk.Updates
 import dawr.desk.commandLink
 import dawr.desk.loginItem
@@ -36,7 +35,7 @@ internal class UiCommand(
             refuse("`dawr ui` is for people, and an agent opened this shell: $it is set. To get a device that is held, use `dawr claim` with `--queue --ask \"REASON\"`.")
         }
         val terminal = TerminalUi.open() ?: refuse("`dawr ui` needs a terminal that it can draw in. `dawr status` prints the same as text.")
-        val desk = Desk(home, providers, clock, System.getProperty("user.name"), Place.TERMINAL)
+        val desk = Desk(home, providers, clock, System.getProperty("user.name"), inTerminal = true)
         terminal.run(desk, loginItem(), commandLink(), Updates(dawrVersion, home)).forEach(out)
     }
 

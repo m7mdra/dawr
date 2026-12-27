@@ -6,6 +6,7 @@ import dawr.core.DeviceState.ONLINE
 import dawr.core.DeviceState.OUT_OF_SERVICE
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import java.sql.SQLException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,6 +17,8 @@ class PeopleTest {
     lateinit var temp: Path
 
     private fun withLedger(block: (Ledger) -> Unit) = Ledger.open(DawrHome(temp)).use(block)
+
+    private fun withOwnLedger(name: String?, block: (Ledger) -> Unit) = Ledger.open(DawrHome(temp.resolve(checkNotNull(name)))).use(block)
 
     private fun Ledger.phone(name: String = "one") = write {
         it.execute(
@@ -298,22 +301,54 @@ class PeopleTest {
         ledger.phone()
         val key = ledger.hold()
         ledger.command(key.id)
-        ledger.releaseAsPerson(1, 100, "dawr ui")
+        ledger.releaseAsPerson(1, 100, terminalUser = "Sam")
 
         assertEquals("Lease 1 is ending: released, by a person in dawr ui.", assertFailsWith<UnknownLeaseException> { ledger.renew(key, 100) }.message)
     }
 
-    @Test
-    fun `the event log shows what was done in a terminal`() = withLedger { ledger ->
-        ledger.phone()
-        ledger.hold()
+    /** Each action of a person in a ledger that allows it, with the event that shows its use in a terminal. */
+    private val inTerminal: List<Triple<(Ledger) -> Unit, (Ledger) -> Unit, Event>> = run {
+        val sam = "Sam"
+        fun used(action: String, lease: Long? = null, ticket: Long? = null) = Event(100, "used_dawr_ui", "android:one", lease, ticket, sam, action)
+        val busy = { ledger: Ledger -> ledger.hold(); Unit }
+        val mine = { ledger: Ledger -> ledger.claimAsPerson("android:one", sam, null, null, setOf("android:one"), 90); Unit }
+        val queue = { ledger: Ledger -> ledger.hold(); ledger.queueAsPerson("android:one", sam, null, emptySet(), 90); Unit }
+        listOf(
+            Triple({ _ -> }, { it.claimAsPerson("android:one", sam, null, null, setOf("android:one"), 100, sam) }, used("claim", lease = 1)),
+            Triple(busy, { it.queueAsPerson("android:one", sam, null, emptySet(), 100, sam) }, used("queue", ticket = 1)),
+            Triple(busy, { it.releaseAsPerson(1, 100, sam) }, used("release", lease = 1)),
+            Triple(busy, { it.revoke(1, "too long", 100, sam) }, used("revoke", lease = 1)),
+            Triple(busy, { it.takeOver(1, sam, "a demo", emptySet(), 100, sam) }, used("take over", lease = 1)),
+            Triple({ mine(it); it.claim(ClaimRequest(Want(device = "android:one"), "asker", null, 60), it.all(), 95, queue = true, Ask("one short test")) }, { it.declineAsPerson(1, "later", 100, sam) }, used("decline", lease = 1)),
+            Triple({ _ -> }, { it.takeOutOfService("android:one", 100, sam) }, used("out of service")),
+            Triple({ it.takeOutOfService("android:one", 90) }, { it.restore("android:one", 100, sam) }, used("restore")),
+            Triple(queue, { it.cancelAsPerson(1, 100, sam) }, used("cancel", ticket = 1).copy(deviceId = null)),
+            Triple(queue, { it.moveToFront(1, 100, sam) }, used("front", ticket = 1).copy(deviceId = null)),
+        )
+    }
 
-        ledger.noteUseOfTerminal("take over", "Sam", null, 1, null, 100)
-        assertEquals(Event(100, "used_dawr_ui", "android:one", 1, owner = "Sam", detail = "take over"), ledger.lastEvent())
-        ledger.noteUseOfTerminal("claim", "Sam", "android:one", null, null, 100)
-        assertEquals(Event(100, "used_dawr_ui", "android:one", owner = "Sam", detail = "claim"), ledger.lastEvent())
-        ledger.noteUseOfTerminal("front", "Sam", null, null, 4, 100)
-        assertEquals(Event(100, "used_dawr_ui", ticketId = 4, owner = "Sam", detail = "front"), ledger.lastEvent())
+    @Test
+    fun `the event log shows what was done in a terminal`() {
+        for ((prepare, act, event) in inTerminal) withOwnLedger(event.detail) { ledger ->
+            ledger.phone()
+            prepare(ledger)
+            act(ledger)
+            assertEquals(listOf(event), ledger.status().events.filter { it.type == "used_dawr_ui" })
+        }
+    }
+
+    @Test
+    fun `nothing happens in a terminal that the event log cannot show`() {
+        for ((prepare, act, event) in inTerminal) withOwnLedger(event.detail) { ledger ->
+            ledger.phone()
+            prepare(ledger)
+            ledger.write { it.execute("CREATE TRIGGER full BEFORE INSERT ON events WHEN NEW.type = 'used_dawr_ui' BEGIN SELECT RAISE(ABORT, 'disk full'); END") }
+            val before = ledger.status()
+
+            assertFailsWith<SQLException>(event.detail) { act(ledger) }
+
+            assertEquals(before, ledger.status(), event.detail)
+        }
     }
 
     @Test

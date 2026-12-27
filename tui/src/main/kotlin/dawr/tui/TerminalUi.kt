@@ -25,17 +25,16 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /** The app in a terminal. */
 class TerminalUi private constructor(private val terminal: Terminal) {
-    private val output = FileOutputStream(FileDescriptor.out)
     private val colors = terminal.terminalInfo.ansiLevel != AnsiLevel.NONE
 
-    /** Shows the [desk] until the person quits. Returns what they have to run in the terminal after that. */
+    /** Shows the [desk] until the person quits. Returns what to print after that: commands for them to run, and why their last actions did not work. */
     fun run(desk: Desk, loginItem: LoginItem?, commandLink: CommandLink?, updates: Updates): List<String> {
         val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val actions = mutableListOf<Job>()
         val afterwards = mutableListOf<String>()
         lateinit var ui: Ui
         ui = Ui(
-            clock = { System.nanoTime() / 1_000_000 },
+            clock = ::now,
             perform = { action ->
                 actions.removeAll { it.isCompleted }
                 actions += background.launch { desk.perform(action) }
@@ -44,61 +43,53 @@ class TerminalUi private constructor(private val terminal: Terminal) {
         )
         background.launch { desk.run { true } }
         background.launch { updates.run() }
-        onScreen { keys -> show(ui, desk, updates, keys) }
+        onScreen { screen, keys -> show(ui, desk, updates, screen, keys) }
         runBlocking { withTimeoutOrNull(LAST_ACTIONS_MS.milliseconds) { actions.joinAll() } }
         background.cancel()
-        return afterwards
+        return afterwards + refusals(desk).map(::cleaned)
     }
 
-    private fun show(ui: Ui, desk: Desk, updates: Updates, keys: RawModeScope) {
+    private fun refusals(desk: Desk) = generateSequence { desk.refusals.tryReceive().getOrNull() }.toList()
+
+    private fun show(ui: Ui, desk: Desk, updates: Updates, screen: SecondScreen, keys: RawModeScope) {
         var shown: Canvas? = null
         while (!ui.wantsToQuit) {
             terminal.updateSize().let { ui.resize(it.width, it.height) }
             ui.show(updates.release.value)
             ui.show(desk.state.value)
-            generateSequence { desk.refusals.tryReceive().getOrNull() }.forEach(ui::say)
+            refusals(desk).forEach(ui::say)
             generateSequence { desk.news.tryReceive().getOrNull() }.forEach { ui.say("${it.title}. ${it.text}"); ui.ring() }
             val next = ui.draw()
-            write(next.changes(shown, colors) + if (ui.takeBell()) "\u0007" else "")
+            if (!screen.write(next.changes(shown, colors) + if (ui.takeBell()) "\u0007" else "")) return
             shown = next
             val key = keys.readKeyOrNull(KEY_WAIT_MS.milliseconds)?.toKey() ?: continue
             if (key == Key.Named.REDRAW) shown = null else ui.press(key)
         }
     }
 
-    /** Uses the second screen of the terminal, so what was there before comes back, also when this process is stopped. */
-    private fun onScreen(block: (RawModeScope) -> Unit) {
+    /** The terminal is as it was after this, also when the process is stopped. */
+    private fun onScreen(block: (SecondScreen, RawModeScope) -> Unit) {
         val keys = terminal.enterRawMode()
-        var restored = false
+        val screen = SecondScreen(FileOutputStream(FileDescriptor.out), ::now)
         fun restore() {
-            synchronized(output) {
-                if (!restored) {
-                    restored = true
-                    runCatching { output.write(LEAVE.toByteArray()) }
-                    runCatching { keys.close() }
-                }
-            }
+            screen.leave()
+            runCatching { keys.close() }
         }
-        Runtime.getRuntime().addShutdownHook(thread(start = false) { restore() })
+        // A terminal that takes no more output must not hold up the end.
+        Runtime.getRuntime().addShutdownHook(thread(start = false) { thread(isDaemon = true) { restore() }.join(LEAVE_MS) })
         try {
-            write(ENTER)
-            block(keys)
+            block(screen, keys)
         } finally {
             restore()
         }
     }
 
-    private fun write(text: String) {
-        if (text.isNotEmpty()) output.write(text.toByteArray())
-    }
+    private fun now() = System.nanoTime() / 1_000_000
 
     companion object {
         private const val KEY_WAIT_MS = 100
         private const val LAST_ACTIONS_MS = 5_000
-
-        /** The second screen without a cursor and without line breaks at its edge. It also marks what is pasted. */
-        private const val ENTER = "\u001b[?1049h\u001b[?25l\u001b[?7l\u001b[?2004h"
-        private const val LEAVE = "\u001b[0m\u001b[?2004l\u001b[?7h\u001b[?25h\u001b[?1049l"
+        private const val LEAVE_MS = 1_000L
 
         /** Null when input or output is no terminal, or one that cannot move its cursor. */
         fun open(): TerminalUi? {

@@ -69,7 +69,7 @@ class DeskTest {
         }
     }
 
-    private fun desk(phones: DeviceProvider = Phones("one"), place: Place = Place.APP) = Desk(home, listOf(phones), clock, "Sam", place)
+    private fun desk(phones: DeviceProvider = Phones("one"), inTerminal: Boolean = false) = Desk(home, listOf(phones), clock, "Sam", inTerminal)
 
     private fun <T> ledger(block: (Ledger) -> T) = Ledger.open(home).use(block)
 
@@ -133,7 +133,7 @@ class DeskTest {
 
     @Test
     fun `every action in a terminal leaves its own event, and one in the app does not`() {
-        val terminal = desk(place = Place.TERMINAL)
+        val terminal = desk(inTerminal = true)
         terminal.look()
         terminal.perform(Action.Claim("android:one", null))
         terminal.perform(Action.Release(1))
@@ -141,7 +141,7 @@ class DeskTest {
         desk().apply { look() }.perform(Action.Claim("android:one", null))
 
         val events = ledger { it.status().events }.filter { it.type == "used_dawr_ui" }
-        assertEquals(listOf("claim" to null, "release" to 1L), events.reversed().map { it.detail to it.leaseId })
+        assertEquals(listOf("claim" to 1L, "release" to 1L), events.reversed().map { it.detail to it.leaseId })
         assertTrue(events.all { it.owner == "Sam" && it.deviceId == "android:one" })
         assertEquals(listOf("Lease 1 has ended."), terminal.refusals.all())
     }

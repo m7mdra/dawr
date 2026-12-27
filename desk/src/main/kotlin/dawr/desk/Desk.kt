@@ -13,7 +13,6 @@ import dawr.core.claimAsPerson
 import dawr.core.declineAsPerson
 import dawr.core.grantQueue
 import dawr.core.moveToFront
-import dawr.core.noteUseOfTerminal
 import dawr.core.queueAsPerson
 import dawr.core.reap
 import dawr.core.refreshDevices
@@ -47,56 +46,19 @@ data class DeskState(
     val claiming: Set<String> = emptySet(),
 )
 
-/** What a person can do. The event log keeps the [name] and what it was done to. */
+/** What a person can do. */
 sealed interface Action {
-    val name: String
-    val deviceId: String? get() = null
-    val leaseId: Long? get() = null
-    val ticketId: Long? get() = null
-
-    data class Claim(override val deviceId: String, val lengthSecs: Long?) : Action {
-        override val name get() = "claim"
-    }
-
-    data class Queue(override val deviceId: String) : Action {
-        override val name get() = "queue"
-    }
-
-    data class Release(override val leaseId: Long) : Action {
-        override val name get() = "release"
-    }
-
-    data class Decline(override val leaseId: Long, val message: String) : Action {
-        override val name get() = "decline"
-    }
-
-    data class Revoke(override val leaseId: Long, val reason: String?) : Action {
-        override val name get() = "revoke"
-    }
-
-    data class TakeOver(override val leaseId: Long, val reason: String?) : Action {
-        override val name get() = "take over"
-    }
-
-    data class OutOfService(override val deviceId: String) : Action {
-        override val name get() = "out of service"
-    }
-
-    data class Restore(override val deviceId: String) : Action {
-        override val name get() = "restore"
-    }
-
-    data class Cancel(override val ticketId: Long) : Action {
-        override val name get() = "cancel"
-    }
-
-    data class Front(override val ticketId: Long) : Action {
-        override val name get() = "front"
-    }
+    data class Claim(val deviceId: String, val lengthSecs: Long?) : Action
+    data class Queue(val deviceId: String) : Action
+    data class Release(val leaseId: Long) : Action
+    data class Decline(val leaseId: Long, val message: String) : Action
+    data class Revoke(val leaseId: Long, val reason: String?) : Action
+    data class TakeOver(val leaseId: Long, val reason: String?) : Action
+    data class OutOfService(val deviceId: String) : Action
+    data class Restore(val deviceId: String) : Action
+    data class Cancel(val ticketId: Long) : Action
+    data class Front(val ticketId: Long) : Action
 }
-
-/** Where the person acts. Agents read the [text] when the person ends their lease. */
-enum class Place(val text: String) { APP("the app"), TERMINAL("dawr ui") }
 
 data class News(val title: String, val text: String)
 
@@ -106,8 +68,9 @@ class Desk(
     private val providers: List<DeviceProvider>,
     private val clock: Clock,
     private val person: String,
-    private val place: Place = Place.APP,
+    inTerminal: Boolean = false,
 ) {
+    private val terminalUser = person.takeIf { inTerminal }
     private val current = MutableStateFlow(DeskState())
     val state: StateFlow<DeskState> = current.asStateFlow()
 
@@ -222,10 +185,7 @@ class Desk(
 
     private fun perform(action: Action, answered: Set<String>) {
         try {
-            withLedger { ledger ->
-                perform(ledger, action, answered)
-                if (place == Place.TERMINAL) ledger.noteUse(action)
-            }
+            withLedger { ledger -> perform(ledger, action, answered) }
         } catch (refused: ActionRefusedException) {
             refusals.trySend(checkNotNull(refused.message))
         } catch (failure: Exception) {
@@ -237,21 +197,18 @@ class Desk(
 
     private fun perform(ledger: Ledger, action: Action, answered: Set<String>) {
         when (action) {
-            is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now())
-            is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now())
-            is Action.Release -> ledger.releaseAsPerson(action.leaseId, now(), place.text)
-            is Action.Decline -> ledger.declineAsPerson(action.leaseId, action.message, now())
-            is Action.Revoke -> ledger.revoke(action.leaseId, action.reason, now())
-            is Action.TakeOver -> ledger.takeOver(action.leaseId, person, action.reason, answered, now())
-            is Action.OutOfService -> ledger.takeOutOfService(action.deviceId, now())
-            is Action.Restore -> ledger.restore(action.deviceId, now())
-            is Action.Cancel -> ledger.cancelAsPerson(action.ticketId, now(), place.text)
-            is Action.Front -> ledger.moveToFront(action.ticketId, now())
+            is Action.Claim -> ledger.claimAsPerson(action.deviceId, person, null, action.lengthSecs, answered, now(), terminalUser)
+            is Action.Queue -> ledger.queueAsPerson(action.deviceId, person, null, answered, now(), terminalUser)
+            is Action.Release -> ledger.releaseAsPerson(action.leaseId, now(), terminalUser)
+            is Action.Decline -> ledger.declineAsPerson(action.leaseId, action.message, now(), terminalUser)
+            is Action.Revoke -> ledger.revoke(action.leaseId, action.reason, now(), terminalUser)
+            is Action.TakeOver -> ledger.takeOver(action.leaseId, person, action.reason, answered, now(), terminalUser)
+            is Action.OutOfService -> ledger.takeOutOfService(action.deviceId, now(), terminalUser)
+            is Action.Restore -> ledger.restore(action.deviceId, now(), terminalUser)
+            is Action.Cancel -> ledger.cancelAsPerson(action.ticketId, now(), terminalUser)
+            is Action.Front -> ledger.moveToFront(action.ticketId, now(), terminalUser)
         }
     }
-
-    /** An agent could open a terminal, so the event log shows what was done there. */
-    private fun Ledger.noteUse(action: Action) = noteUseOfTerminal(action.name, person, action.deviceId, action.leaseId, action.ticketId, now())
 
     /** One connection serves one thread, so each use opens its own. */
     private fun <T> withLedger(block: (Ledger) -> T): T = Ledger.open(home, providers).use(block)

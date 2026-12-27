@@ -49,6 +49,9 @@ private val wide = listOf(
 
 private fun isWide(char: Int) = Character.isEmojiPresentation(char) || wide.any { char in it }
 
+/** The [text] without what could control the terminal. */
+internal fun cleaned(text: String) = clusters(text).joinToString("") { it.text }
+
 internal fun widthOfText(text: String) = clusters(text).sumOf { it.width }
 
 /** The lines of [text] when each has room for [width] cells. The last of [maxLines] ends with dots when there is more. */
