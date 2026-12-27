@@ -81,18 +81,19 @@ if (!system.isWindows) {
     tasks.withType<AbstractJLinkTask>().configureEach {
         val jars = files(cli)
         val script = file("src/cli/dawr")
+        val leaveFolder = project(":cli").file("src/launcher/leave-deleted-folder.sh")
         val jdk = javaToolchains.launcherFor(java.toolchain).get()
-        inputs.files(jars, script)
-        doLast { addCommand(destinationDir.get().asFile, jdk.executablePath.asFile, script, jars.files, temporaryDir) }
+        inputs.files(jars, script, leaveFolder)
+        doLast { addCommand(destinationDir.get().asFile, jdk.executablePath.asFile, script.readText().replace("@LEAVE_DELETED_FOLDER@\n", leaveFolder.readText()), jars.files, temporaryDir) }
     }
 }
 
-fun addCommand(runtime: File, java: File, script: File, jars: Set<File>, home: File) {
+fun addCommand(runtime: File, java: File, script: String, jars: Set<File>, home: File) {
     java.copyTo(runtime.resolve("bin/java")).setExecutable(true, false)
     val lib = runtime.resolve("cli/lib")
     jars.forEach { jar -> if (jar.name.startsWith("sqlite-jdbc")) unpackSqlite(jar, lib) else jar.copyTo(lib.resolve(jar.name)) }
     val classPath = jars.joinToString(":") { "\$cli/lib/${it.name}" }
-    val text = script.readText().replace("@SQLITE@", sqliteLibrary).replace("@CLASSPATH@", classPath)
+    val text = script.replace("@SQLITE@", sqliteLibrary).replace("@CLASSPATH@", classPath)
     fun command(name: String, text: String) = runtime.resolve("cli/bin/$name").apply {
         parentFile.mkdirs()
         writeText(text)

@@ -11,6 +11,8 @@ while [ -L "$self" ]; do
 done
 cli=$(cd "${self%/*}/.." && pwd -P) || exit 1
 
+@LEAVE_DELETED_FOLDER@
+
 # The JVM would print warnings about its cache on stdout, so its log is off. It crashes on a damaged cache that it did not check.
 exec "$cli/../bin/java" -Xlog:disable "-XX:AOTCache=$cli/lib/dawr.aot" -XX:+VerifySharedSpaces \
     -XX:+UseSerialGC -XX:TieredStopAtLevel=1 --enable-native-access=ALL-UNNAMED \
