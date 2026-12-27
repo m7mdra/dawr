@@ -1,6 +1,8 @@
 package dawr.cli
 
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Files
@@ -37,11 +39,11 @@ class AcceptanceTest {
         file.toFile().setExecutable(true)
     }
 
-    private fun start(vararg args: String, env: Map<String, String> = emptyMap()): Running {
+    private fun start(vararg args: String, env: Map<String, String> = emptyMap(), before: List<String> = emptyList()): Running {
         val windows = System.getProperty("os.name").startsWith("Windows")
         val launcher = System.getProperty("dawr.bin") + if (windows) ".bat" else ""
         val output = Files.createTempFile(temp, "run", ".txt")
-        val process = ProcessBuilder(launcher, *args)
+        val process = ProcessBuilder(before + launcher + args)
             .apply {
                 environment()["DAWR_HOME"] = home.toString()
                 environment()["JAVA_HOME"] = System.getProperty("java.home")
@@ -114,6 +116,23 @@ class AcceptanceTest {
     fun `the version is the one of the build, and asking for it makes no ledger`() {
         assertEquals(0 to "dawr ${System.getProperty("dawr.version")}\n", start("--version").finish())
         assertFalse(home.exists())
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `every command works in a folder that was deleted, except exec`() {
+        val gone = temp.resolve("gone")
+        val fromThere = listOf("/bin/sh", "-c", "mkdir '$gone' && cd '$gone' && rmdir '$gone' && exec \"$0\" \"$@\"")
+        assertEquals(0, start("add", "desktop:mac", "--kind", "desktop", "--name", "Mac").finish().first)
+
+        val (code, claimed) = start("claim", "--device", "desktop:mac", "--owner", "a", before = fromThere).finish()
+        assertEquals(0, code, claimed)
+        val key = checkNotNull(Regex("lease: (\\S+)").find(claimed)).groupValues[1]
+        val refused = start("exec", key, "--", "touch", "here", before = fromThere).finish()
+        assertEquals(126, refused.first, refused.second)
+        assertContains(refused.second, "The folder that this command runs in was deleted. Change to another folder first.")
+        assertEquals(0, start("release", key, before = fromThere).finish().first)
+        assertEquals(0, start("guard", before = fromThere).finish("""{"tool_name":"Bash","tool_input":{"command":"ls"}}""").first)
     }
 
     @Test

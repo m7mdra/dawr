@@ -42,6 +42,7 @@ internal class ExecCommand(
     override fun help(context: Context) = "Runs a command on the device of a lease. The lease does not expire while it runs."
 
     override fun run() {
+        if (FOLDER_GONE in env) throw CliktError("The folder that this command runs in was deleted. Change to another folder first.", statusCode = 126)
         val code = asHolder(key) {
             openLedger().use { ledger ->
                 val device = online(ledger, ledger.held(key, now()).device)
@@ -101,4 +102,9 @@ internal class ExecCommand(
     }
 
     private fun now() = clock.instant().epochSecond
+
+    private companion object {
+        /** The start script sets it. */
+        const val FOLDER_GONE = "DAWR_FOLDER_GONE"
+    }
 }

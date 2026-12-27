@@ -83,6 +83,15 @@ class BundledCliTest {
     }
 
     @Test
+    fun `the command works in a folder that was deleted`() {
+        val gone = temp.resolve("gone")
+        val there = "/bin/mkdir '$gone' && cd '$gone' && /bin/rmdir '$gone' && exec \"$0\" \"$@\""
+        val (code, output) = run(Path("/bin/sh"), "-c", there, "${runtime.resolve("cli/bin/dawr")}", "status", "--json")
+
+        assertEquals(0 to empty, code to output)
+    }
+
+    @Test
     fun `a cache that does not fit is never mentioned`() {
         val copy = temp.resolve("copy")
         runtime.toFile().copyRecursively(copy.toFile())
